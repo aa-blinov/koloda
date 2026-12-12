@@ -608,27 +608,8 @@
     text-transform: uppercase;
   }
 
-  /* Вкладки кита держат строку в одну линию и прокручивают её: на 320–390 px
-     «Справка» оставалась за краем без признака. Переносим, все пять видны. */
-  .profile :global([role='tablist']) {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    overflow: visible;
-    gap: 0;
-  }
-
-  .profile :global([role='tablist'] > *) {
-    min-width: 0;
-    justify-content: center;
-    text-align: center;
-    padding-inline: 2px;
-    letter-spacing: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  /* Размер подписи вкладок — в app.css: класс кита на кнопке перебивает
-     унаследованный размер, и заданный здесь 11 px не применялся. */
+  /* Ряд вкладок рендерит сам кит (line): компактная группа слева, на узком
+     экране строка прокручивается внутри себя, страница не распирает. */
 
   .email-form {
     display: flex;
