@@ -7,12 +7,11 @@
   import { createEventDispatcher } from 'svelte';
   import { get } from 'svelte/store';
   import { fly } from 'svelte/transition';
-  import { Button, Chip, EmptyState, IconButton, Notice, Skeleton } from '@monos/ui';
+  import { Icon, Button, Chip, EmptyState, IconButton, Notice, PullToRefresh, Skeleton, SwipeDeck, copyText, toast } from '@monos/ui';
 
   import PostCard from './PostCard.svelte';
-  import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
-  import { dayLabel, postKey } from '../lib/format.js';
+  import { dayLabel, postKey, postLink } from '../lib/format.js';
   import { comesBefore, insertByTime } from '../lib/order.js';
   import {
     subs,
@@ -110,9 +109,6 @@
   let requestId = 0;
   let controller = null;
   let searchHint = '';
-  let pullHeight = 0;
-  let pulling = false;
-  let lastTouch = 0;
 
   // The day separator: a post of another day starts a new group.
   $: groups = groupByDay(posts);
@@ -255,16 +251,8 @@
 
   // --- колода: по одной карточке, без вертикальной прокрутки ---
 
-  // Насколько верхнюю карточку сдвинули от 0 до 1: следующая поднимается за ней.
-  // dragging — палец ещё держит карточку, и поднимать её надо без задержки.
-  let lift = 0;
-  let dragging = false;
-  function onLift(event) {
-    lift = event.detail;
-    dragging = lift > 0 && lift < 1;
-  }
-
-  // Карточку уже увезла её собственная анимация: здесь её убирают и меняют
+  // Жест и подъём следующей карточки ведёт kit SwipeDeck; здесь вступают
+  // только после полёта: карточку убирают и меняют
   // отметки. «Вернуть» отменяет отметки и ставит карточку первой в колоде.
   // Подсказка жестов колоды: сами свайпы новичку не видно до первого драга,
   // поэтому показываем строку один раз, до первого свайпа или по крестику.
@@ -285,14 +273,13 @@
     }
   }
 
-  function deckSwipe(event) {
+  function onDeckAction(event) {
     if (!deckHintSeen) dismissDeckHint();
-    const { direction, post, was } = event.detail;
+    const { direction, item: post } = event.detail;
     const key = postKey(post);
+    const was = { read: $reads.has(key), saved: savedPosts.has(key) };
     const index = posts.findIndex((item) => postKey(item) === key);
     posts = posts.filter((item) => postKey(item) !== key);
-    // Новая верхняя карточка начинает с нуля: та, что поднялась, уже стала верхней.
-    lift = 0;
     // Колода скоро кончится: заранее берём следующую страницу.
     if (posts.length <= 3 && hasMore && !loading) load(true);
 
@@ -324,11 +311,26 @@
     });
   }
 
-  // Кнопки под колодой: команда уходит верхней карточке, как будто её сдвинули.
-  let stack;
+  // Кнопки под колодой: влево и вправо улетают верхнюю карточку через
+  // SwipeDeck.act(), «Поделиться» копирует ссылку верхней карточки, сама
+  // карточка остаётся на месте.
+  let deckBox;
+  async function shareFront() {
+    const post = posts[0];
+    if (!post) return;
+    const url = postLink(post);
+    if (await copyText(url)) {
+      toast(t('post.copied'));
+    } else {
+      window.prompt(t('post.promptLink'), url);
+    }
+  }
   function deckButton(direction) {
-    const card = stack && stack.querySelector('.deck-card:not(.behind) .post');
-    if (card) card.dispatchEvent(new CustomEvent('deckaction', { detail: direction }));
+    if (direction === 'share') {
+      void shareFront();
+      return;
+    }
+    deckBox?.act(direction);
   }
 
   $: currentDay = posts.length ? dayLabel(posts[0].ts, $lang) : '';
@@ -475,38 +477,10 @@
     load(false);
   }
 
-  // --- the gesture "pull to refresh" ---
-
-  function onTouchStart(event) {
-    // Жест только в самом верху ленты и одним пальцем, и не внутри окна:
-    // в просмотрщике и в диалогах тянуть нечего. В колоде обновляет кнопка:
-    // вертикальная протяжка там — прокрутка карточки, а не обновление.
-    if (deck || window.scrollY > 0) return;
-    if (event.touches.length !== 1) return;
-    if (event.target && event.target.closest && event.target.closest('[role="dialog"]')) return;
-    lastTouch = event.touches[0].clientY;
-    pulling = true;
-  }
-
-  function onTouchMove(event) {
-    if (!pulling) return;
-    const distance = event.touches[0].clientY - lastTouch;
-    if (distance <= 0) {
-      pullHeight = 0;
-      return;
-    }
-    pullHeight = Math.min(distance * 0.4, 70);
-  }
-
-  function onTouchEnd() {
-    if (!pulling) return;
-    pulling = false;
-    if (pullHeight > 48) onRefresh();
-    pullHeight = 0;
-  }
-
-  // Пока идёт обновление, индикатор виден: иначе жест выглядит как ничего
-  // не сделавший.
+  // Жест «потянуть вниз» рисует kit PullToRefresh в оконном режиме: страница
+  // прокручивается окном, а компонент перехватывает тягу у её верха. В колоде
+  // обновления жестом нет — там кнопка: вертикальная протяжка — прокрутка
+  // карточки. Пока идёт обновление, refreshing держит индикатор кита.
   let refreshing = false;
 
   function pullRefresh() {
@@ -560,13 +534,6 @@
   }
 </script>
 
-<svelte:window
-  on:touchstart={onTouchStart}
-  on:touchmove|passive={onTouchMove}
-  on:touchend={onTouchEnd}
-  on:touchcancel={onTouchEnd}
-/>
-
 {#if deck}
   <!-- Колода: одна карточка, без вертикальной прокрутки. Вправо прочитано,
        влево сохранить. -->
@@ -618,7 +585,7 @@
       </p>
     {/if}
 
-    <div class="deck-stack" class:dragging bind:this={stack}>
+    <div class="deck-stack">
       {#if (loading || !started) && !posts.length}
         <div class="skeletons">
           <Skeleton height="8rem" />
@@ -645,55 +612,91 @@
           </svelte:fragment>
         </EmptyState>
       {:else}
-        {#each posts.slice(0, 2) as post, i (postKey(post))}
-          <div class="deck-card" class:behind={i === 1} inert={i === 1 ? true : undefined} style="--lift: {lift}">
-            <PostCard
-              {post}
-              front={i === 0}
-              {leftLabel}
-              on:lift={onLift}
-              read={$reads.has(postKey(post))}
-              title={$titles[post.channel]}
-              avatar={$avatars.get(post.channel) || ''}
-              saved={savedPosts.has(postKey(post))}
-              on:openChannel={(event) => pickChannel(event.detail)}
-              on:lightbox={(event) => dispatch('lightbox', event.detail)}
-              on:toggleSave={toggleSave}
-              on:swipe={deckSwipe}
-            />
-          </div>
-        {/each}
+        <SwipeDeck bind:this={deckBox} items={posts} label={t('app.feed')} class="h-full w-full" on:action={onDeckAction}>
+          <svelte:fragment slot="card" let:item let:offset let:front let:flying>
+            <div class="deck-slot" class:behind={!front}>
+              <PostCard
+                post={item}
+                {offset}
+                {flying}
+                {leftLabel}
+                read={$reads.has(postKey(item))}
+                title={$titles[item.channel]}
+                avatar={$avatars.get(item.channel) || ''}
+                saved={savedPosts.has(postKey(item))}
+                on:openChannel={(event) => pickChannel(event.detail)}
+                on:lightbox={(event) => dispatch('lightbox', event.detail)}
+                on:toggleSave={toggleSave}
+              />
+            </div>
+          </svelte:fragment>
+        </SwipeDeck>
       {/if}
     </div>
 
     {#if posts.length}
       <!-- Действия появляются вместе с карточкой, чтобы не занимать место в пустой колоде. -->
       <div class="deck-actions">
-        <button type="button" class="deck-btn" on:click={() => deckButton('left')}>
-          <span class="deck-ring deck-save"><Icon name={inSaved ? 'close' : 'bookmark'} size={24} /></span>
+        <div class="deck-act">
+          <IconButton
+            round
+            size="xl"
+            variant="outline"
+            label={leftLabel}
+            tooltipText=""
+            class="deck-ringbtn"
+            style="color: var(--ui-accent-text)"
+            on:click={() => deckButton('left')}
+          >
+            <Icon name={inSaved ? 'close' : 'bookmark'} size={24} />
+          </IconButton>
           <span class="deck-label">{leftLabel}</span>
-        </button>
-        <button type="button" class="deck-btn" on:click={() => deckButton('share')}>
-          <span class="deck-ring deck-share"><Icon name="share" size={22} /></span>
+        </div>
+        <div class="deck-act">
+          <IconButton
+            round
+            size="xl"
+            variant="outline"
+            label={t('feed.share')}
+            tooltipText=""
+            class="deck-ringbtn"
+            style="color: var(--ui-ink)"
+            on:click={() => deckButton('share')}
+          >
+            <Icon name="share" size={22} />
+          </IconButton>
           <span class="deck-label">{t('feed.share')}</span>
-        </button>
-        <button type="button" class="deck-btn" on:click={() => deckButton('right')}>
-          <span class="deck-ring deck-read"><Icon name="check" size={26} /></span>
+        </div>
+        <div class="deck-act">
+          <IconButton
+            round
+            size="xl"
+            variant="outline"
+            label={t('feed.deckReadBtn')}
+            tooltipText=""
+            class="deck-ringbtn"
+            style="color: var(--ui-success-text)"
+            on:click={() => deckButton('right')}
+          >
+            <Icon name="check" size={26} />
+          </IconButton>
           <span class="deck-label">{t('feed.deckReadBtn')}</span>
-        </button>
+        </div>
       </div>
     {/if}
   </div>
 {:else}
-<div
-  class="pull"
-  data-busy={refreshing ? '1' : null}
-  data-drag={pullHeight ? '1' : null}
-  style={refreshing || pullHeight ? `height: ${refreshing ? 40 : pullHeight}px` : undefined}
+<PullToRefresh
+  windowScroll
+  bind:refreshing
+  label={t('app.feed')}
+  pullLabel={t('feed.pullHint')}
+  releaseLabel={t('feed.pullRelease')}
+  refreshingLabel={t('feed.pulling')}
+  doneLabel={t('feed.pullDone')}
+  on:refresh={pullRefresh}
 >
-  <Icon name="refresh" />
-  <span>{refreshing ? t('feed.pulling') : t('feed.pullHint')}</span>
-</div>
+<p class="pull-hint">{t('feed.pullHint')}</p>
 
 <div class="column" id="feed">
   {#if feedMode === 'saved'}
@@ -801,6 +804,7 @@
   {/if}
   </div>
 </div>
+</PullToRefresh>
 {/if}
 
 <style>
@@ -852,31 +856,10 @@
     margin: 0 auto;
   }
 
-  /* Карточка заполняет стопку. Следующая лежит под ней уже и на отступ ниже:
-     полоска внизу показывает, что колода не кончилась. */
-  .deck-card {
-    position: absolute;
-    inset: 0 0 var(--ui-space-base);
-    z-index: 1;
-    transition: transform var(--ui-duration-base) cubic-bezier(0.2, 0.7, 0.3, 1);
-  }
-
-  /* Следующая карточка поднимается вместе с протяжкой: при --lift 0 она чуть меньше
-     и выглядывает снизу полоской, при 1 — во весь размер. Подъём идёт через transform,
-     а не через inset: inset пересчитывал раскладку на каждом движении пальца, и карточка
-     подлагивала на телефоне (замер в браузере: ~45 пересчётов раскладки на протяжку). */
-  .deck-card.behind {
-    inset: 0;
-    z-index: 0;
-    pointer-events: none;
-    transform-origin: 50% 100%;
-    transform: scale(calc(0.94 + 0.06 * var(--lift)));
-    will-change: transform;
-  }
-
-  /* Пока палец тянет карточку, следующая идёт за ним без задержки. */
-  .deck-stack.dragging .deck-card {
-    transition: none;
+  /* Обёртка карточки внутри kit SwipeDeck: стопку, подъём и полёт ведёт
+     кит, здесь только высота и содержимое следующей карточки. */
+  .deck-slot {
+    height: 100%;
   }
 
   /* Телефон в лежачем положении: высоты мало, и кнопки под колодой съели бы
@@ -915,44 +898,44 @@
   /* Кто просит меньше движения, тот не видит подъёма и полёта: карточка
      меняется сразу. Полёт остаётся, только без перехода. */
   @media (prefers-reduced-motion: reduce) {
-    .deck-card,
-    .deck-card :global(.post),
-    .deck-card.behind :global(.post > *),
-    .deck-ring {
+    .deck-slot,
+    .deck-slot :global(.post),
+    .deck-slot.behind :global(.post > *),
+    :global(.deck-ringbtn) {
       transition: none;
     }
   }
 
   /* Следующая карточка в покое — пустая рамка: её текст проступал бы в полоске
      под верхней. Текст проявляется по мере протяжки. */
-  .deck-card.behind :global(.post > *) {
+  .deck-slot.behind :global(.post > *) {
     opacity: var(--lift);
     transition: opacity var(--ui-duration-base);
   }
 
-  .deck-stack.dragging .deck-card.behind :global(.post > *) {
+  :global(.ui-swipe-deck[data-dragging]) .deck-slot.behind :global(.post > *) {
     transition: none;
   }
 
   /* Фото — лицо карточки: первый кадр занимает всё, что осталось между текстом
      и действиями. Остальные кадры скрыты, счётчик в углу говорит, что они есть. */
-  .deck-card :global(.galw) {
+  .deck-slot :global(.galw) {
     display: flex;
     flex: 1 0 auto;
     min-height: 240px;
     margin: var(--ui-space-base) 0 0;
   }
 
-  .deck-card :global(.gal) {
+  .deck-slot :global(.gal) {
     flex: 1 1 auto;
     min-height: 0;
   }
 
-  .deck-card :global(.galw .gal > *:not(:first-child)) {
+  .deck-slot :global(.galw .gal > *:not(:first-child)) {
     display: none;
   }
 
-  .deck-card :global(.galw .gal > *) {
+  .deck-slot :global(.galw .gal > *) {
     flex: 1 1 auto;
     width: 100%;
     max-width: none;
@@ -961,7 +944,7 @@
     margin: 0;
   }
 
-  .deck-card :global(.galw .gal-frame > img) {
+  .deck-slot :global(.galw .gal-frame > img) {
     height: 100%;
     max-height: none;
     aspect-ratio: auto;
@@ -972,7 +955,7 @@
   /* Сама карточка — это пост: поверхность, скругление и тень. Прокручивается
      внутри себя, и прокрутка не уходит в страницу. Скругление — четыре радиуса
      кита, чтобы оно оставалось на его шкале. */
-  .deck-card :global(.post) {
+  .deck-slot :global(.post) {
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -991,28 +974,23 @@
   /* Текстовый пост в ленте ограничен по ширине (34em), в колоде карточка
      занимает всю стопку: иначе на широком экране телефона следующая карточка
      выглядывала бы справа. */
-  .deck-card :global(article.post) {
+  .deck-slot :global(article.post) {
     max-width: none;
   }
 
-  .deck-card :global(.txt) {
+  .deck-slot :global(.txt) {
     font-size: 16px;
     line-height: 1.6;
   }
 
   /* На телефоне действия поста — круглые кнопки под колодой, а не строка внутри карточки:
      сохранить, поделиться и прочитано там же. Строка в карточке скрыта. */
-  .deck-card :global(.post-actions) {
+  .deck-slot :global(.post-actions) {
     display: none;
   }
 
-  .deck-card :global(.act-save) {
+  .deck-slot :global(.act-save) {
     display: none;
-  }
-
-  /* Аватар канала в карточке круглый: как фото в приложениях для знакомств. */
-  .deck-card :global(.chan-dot) {
-    border-radius: 999px;
   }
 
   .deck-actions {
@@ -1048,52 +1026,25 @@
 
 
 
-  .deck-btn {
+  .deck-act {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: var(--ui-space-hair);
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--ui-ink-soft);
-    font: inherit;
     font-size: 12px;
-    cursor: pointer;
+    color: var(--ui-ink-soft);
   }
 
-  .deck-btn:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-
-  /* Круг кнопки — полтора контрола кита. */
-  .deck-ring {
-    display: grid;
-    place-items: center;
-    width: calc(var(--ui-control-xl) * 1.5);
-    height: calc(var(--ui-control-xl) * 1.5);
-    border-radius: 999px;
+  /* Круг кнопки — kit IconButton round xl: здесь только поверхность и тень
+     кольца поверх контурного варианта. */
+  :global(.deck-ringbtn) {
     background: var(--ui-surface);
-    border: 1px solid var(--ui-line);
     box-shadow: var(--ui-shadow-rest);
     transition: transform var(--ui-duration-fast);
   }
 
-  .deck-btn:active .deck-ring {
+  :global(.deck-ringbtn:active) {
     transform: scale(0.92);
-  }
-
-  .deck-save {
-    color: var(--ui-accent-text);
-  }
-
-  .deck-share {
-    color: var(--ui-ink);
-  }
-
-  .deck-read {
-    color: var(--ui-success-text);
   }
 
   .feed-title {

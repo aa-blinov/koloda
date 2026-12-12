@@ -5,9 +5,8 @@
    */
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { Button, DescriptionList, Notice, PasswordField, SegmentedControl, Select, Separator, Tabs, TextField } from '@monos/ui';
+  import { Icon, Button, DescriptionList, FileUpload, Notice, PasswordField, SegmentedControl, Select, Separator, Tabs, TextField } from '@monos/ui';
 
-  import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
   import { buildChannelList, parseBackup, parseChannelList } from '../lib/backup.js';
   import {
@@ -243,8 +242,8 @@
 
   // --- перенос: файл ленты и список каналов ---
 
-  let backupInput;
-  let listInput;
+  let backupFiles = [];
+  let listFiles = [];
   let dataBusy = false;
   let backupMessage = '';
   let backupProblem = '';
@@ -254,8 +253,8 @@
   // Файл ленты: каналы, коллекции и отметки одним слиянием. Разбор идёт в
   // браузере, а проверка — на сервере, как у всякого входа из браузера.
   async function importBackup(event) {
-    const file = event.target.files[0];
-    event.target.value = '';
+    const file = event.detail[0];
+    backupFiles = [];
     if (!file) return;
     backupMessage = '';
     backupProblem = '';
@@ -291,8 +290,8 @@
   // Список каналов: только имена, без отметок. Он дополняет подписки, но
   // работает по тем же правилам слияния: пустой профиль забирает всё.
   async function importChannelList(event) {
-    const file = event.target.files[0];
-    event.target.value = '';
+    const file = event.detail[0];
+    listFiles = [];
     if (!file) return;
     listMessage = '';
     listProblem = '';
@@ -472,9 +471,16 @@
               <svelte:fragment slot="icon"><Icon name="download" size={14} /></svelte:fragment>
               {t('profile.downloadBackup')}
             </Button>
-            <Button on:click={() => backupInput.click()} loading={dataBusy}>{t('profile.uploadBackup')}</Button>
+            <FileUpload
+              compact
+              multiple={false}
+              files={backupFiles}
+              accept=".jsonl"
+              chooseLabel={t('profile.uploadBackup')}
+              disabled={dataBusy}
+              on:change={importBackup}
+            />
           </div>
-          <input type="file" accept=".jsonl" hidden bind:this={backupInput} on:change={importBackup} />
           {#if backupMessage}
             <p class="hint" role="status">{backupMessage}</p>
           {/if}
@@ -487,10 +493,17 @@
           <h2>{t('profile.listTitle')}</h2>
           <p class="hint">{t('profile.listHint')}</p>
           <div class="data-actions">
-            <Button variant="text" on:click={downloadChannelList}>{t('profile.downloadList')}</Button>
-            <Button variant="text" on:click={() => listInput.click()}>{t('profile.uploadList')}</Button>
+            <Button variant="secondary" on:click={downloadChannelList}>{t('profile.downloadList')}</Button>
+            <FileUpload
+              compact
+              multiple={false}
+              files={listFiles}
+              accept=".txt,text/plain"
+              chooseLabel={t('profile.uploadList')}
+              disabled={dataBusy}
+              on:change={importChannelList}
+            />
           </div>
-          <input type="file" accept=".txt,text/plain" hidden bind:this={listInput} on:change={importChannelList} />
           {#if listMessage}
             <p class="hint" role="status">{listMessage}</p>
           {/if}

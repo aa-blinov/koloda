@@ -6,9 +6,8 @@
   import { onMount } from 'svelte';
   import { createEventDispatcher } from 'svelte';
   import { get } from 'svelte/store';
-  import { Button, EmptyState, Notice, SegmentedControl, Select, Skeleton, TextField } from '@monos/ui';
+  import { Avatar, Icon, Button, EmptyState, ListRow, Notice, SegmentedControl, Select, Skeleton, TextField } from '@monos/ui';
 
-  import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
   import { searchValue } from '../lib/search.js';
   import { catRu, kfmt } from '../lib/format.js';
@@ -46,7 +45,6 @@
   let linkError = '';
   // Фото канала лежит в кэше сервера неделю, а адрес на CDN Telegram к тому
   // времени умирает. На месте мёртвой картинки встаёт буква названия.
-  let brokenAvatars = new Set();
 
   $: queryKey = query.trim() + '|' + category;
   // Категории по алфавиту: список читают глазами, а не ищут.
@@ -264,7 +262,7 @@
     {/if}
 
     <div class="sort-row">
-      <SegmentedControl options={sorts} value={sort} label={t('catalog.sortLabel')} on:change={(e) => pickSort(e.detail.value)} />
+      <SegmentedControl wrap options={sorts} value={sort} label={t('catalog.sortLabel')} on:change={(e) => pickSort(e.detail.value)} />
     </div>
   </div>
 
@@ -288,49 +286,44 @@
     {/if}
     {#each channels as channel (channel.username)}
       <article class="channel-entry">
-        <button
-          type="button"
+        <ListRow
           class="channel-open"
           on:click={() => dispatch('openChannel', { channel: channel.username, title: channel.name })}
         >
-          <span class="channel-mark" aria-hidden="true">
-            {#if $avatars.get(channel.username) && !brokenAvatars.has($avatars.get(channel.username))}
-              <img
-                src={$avatars.get(channel.username)}
-                alt=""
-                loading="lazy"
-                referrerpolicy="no-referrer"
-                on:error={() => {
-                  brokenAvatars = new Set(brokenAvatars).add($avatars.get(channel.username));
-                  renewAvatar(channel.username, $avatars.get(channel.username));
-                }}
-              />
-            {:else}
-              {(channel.name || channel.username).trim()[0].toUpperCase()}
-            {/if}
-          </span>
+          <svelte:fragment slot="icon">
+            <Avatar
+              src={$avatars.get(channel.username) || ''}
+              alt=""
+              name={channel.name || channel.username}
+              size="md"
+              class="!h-[42px] !w-[42px]"
+              on:error={(event) => renewAvatar(channel.username, event.detail)}
+            />
+          </svelte:fragment>
           <span class="channel-copy">
             <span class="channel-name">{channel.name || channel.username}</span>
             <span class="channel-meta">@{channel.username}{channel.cat ? ' · ' + catRu(channel.cat, $lang) : ''}</span>
-            {#if channel.desc}<span class="channel-desc">{channel.desc}</span>{/if}
           </span>
-        </button>
+          <svelte:fragment slot="below">
+            {#if channel.desc}<span class="channel-desc">{channel.desc}</span>{/if}
+          </svelte:fragment>
+        </ListRow>
         {#if channel.subs}
           <span class="channel-count">
             {kfmt(channel.subs, $lang)}
             <small>{t('catalog.subscribers')}</small>
           </span>
         {/if}
-        <button
-          type="button"
-          class="channel-action"
-          class:is-on={$subs.includes(channel.username)}
+        <Button
+          variant="text"
+          size="sm"
+          class={$subs.includes(channel.username) ? 'channel-action is-on' : 'channel-action'}
           aria-pressed={$subs.includes(channel.username)}
           on:click={() => toggle(channel)}
         >
           <Icon name={$subs.includes(channel.username) ? 'check' : 'plus'} size={14} />
           {$subs.includes(channel.username) ? t('catalog.remove') : t('catalog.add')}
-        </button>
+        </Button>
       </article>
     {/each}
 
@@ -412,32 +405,6 @@
     .cats-row,
     .sort-row {
       flex: 1 1 100%;
-    }
-  }
-
-  /* Телефон: ряд сортировки занимает колонку, а подписи ужимаются внутри
-     сегментов. Кит держит их в одну строку шириной по содержимому: сегменты
-     занимали 380 px и выталкивали всю страницу вбок на 320–390 px. */
-  @media (max-width: 900px), (pointer: coarse) {
-    .sort-row :global([role='group']) {
-      display: flex;
-      width: 100%;
-      height: auto;
-    }
-
-    .sort-row :global([role='group'] > button) {
-      flex: 1 1 0;
-      min-width: 0;
-      padding-left: var(--ui-space-tight);
-      padding-right: var(--ui-space-tight);
-      letter-spacing: 0.04em;
-      white-space: normal;
-      line-height: 1.25;
-    }
-
-    /* Сегменты теснее, без границ они сливаются в одну фразу. */
-    .sort-row :global([role='group'] > button + button) {
-      border-left: 1px solid var(--ui-line);
     }
   }
 

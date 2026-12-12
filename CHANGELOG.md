@@ -24,6 +24,11 @@ All notable changes to koloda. Versions are ordered newest first.
 
 ### Changed
 
+- The deck, the pull gesture and the frame viewer are kit components now
+  (`SwipeDeck`, `PullToRefresh` in window mode, `Lightbox` with video), the
+  login switch is the kit's pill segmented control, channel rows are `ListRow`
+  with kit `Avatar`, file picking is `FileUpload`, and the interface's icon
+  set moved into the kit as `Icon` — no hand-rolled controls are left.
 - Primary actions take the kit's own size (`size="lg"`) instead of the custom
   `.cta` class that repainted kit buttons over the top, and the backup download
   is a kit button with `href` and `download` instead of a hand-styled anchor.
@@ -36,7 +41,7 @@ All notable changes to koloda. Versions are ordered newest first.
   three-page pool instead of re-sorting the loaded page: "По свежести" now
   means the freshest of the pool, not of the first forty the API happened
   to return.
-- The interface kit is monos-ui 3.6.0 (was 1.5.1). The faces are now Medeo
+- The interface kit is monos-ui 3.8.2 (was 1.5.1). The faces are now Medeo
   Mono, Medeo Sans and Medeo Pixel: there is no serif face anymore, and a
   profile saved with `serif` reads as `pixel`. The server serves the pixel
   face's `.woff` file, which the asset type table did not know.

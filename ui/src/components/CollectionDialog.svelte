@@ -9,9 +9,8 @@
    */
   import { createEventDispatcher } from 'svelte';
   import { get } from 'svelte/store';
-  import { Button, Checkbox, Modal, Notice, TextField } from '@monos/ui';
+  import { Icon, Button, Checkbox, Modal, Notice, TextField } from '@monos/ui';
 
-  import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
   import { subs, titles, collections, refreshCollections } from '../lib/stores.js';
   import { t } from '../lib/i18n.js';

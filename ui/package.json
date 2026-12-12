@@ -12,7 +12,7 @@
     "check": "svelte-check --tsconfig ./jsconfig.json --fail-on-warnings"
   },
   "dependencies": {
-    "@monos/ui": "github:aa-blinov/monos-ui#v3.6.0"
+    "@monos/ui": "github:aa-blinov/monos-ui#v3.8.2"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^3.0.1",

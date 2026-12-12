@@ -5,10 +5,9 @@
    */
   import { onMount, onDestroy, tick } from 'svelte';
   import { createEventDispatcher } from 'svelte';
-  import { Button, EmptyState, Notice, Skeleton } from '@monos/ui';
+  import { Icon, Button, EmptyState, Link, Notice, Skeleton } from '@monos/ui';
 
   import PostCard from './PostCard.svelte';
-  import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
   import { t } from '../lib/i18n.js';
   import { postKey } from '../lib/format.js';
@@ -156,10 +155,10 @@
           <span id="chCollState" class="hint">{t('channel.subscribeHint')}</span>
         {/if}
       </span>
-      <a class="ch-link" id="chTg" href={'https://t.me/' + channelName} target="_blank" rel="noopener">
-        <Icon name="external" size={14} />
+      <Button variant="text" size="sm" id="chTg" href={'https://t.me/' + channelName} target="_blank">
+        <svelte:fragment slot="icon"><Icon name="external" size={14} /></svelte:fragment>
         {t('channel.openTg')}
-      </a>
+      </Button>
     </div>
 
     {#if loading && !posts.length}
@@ -198,7 +197,10 @@
         </Button>
       {:else}
         <p class="ch-end">
-          {t('channel.endBefore')} <a href={'https://t.me/' + channelName} target="_blank" rel="noopener">{t('channel.endLink')}</a>{t('channel.endAfter')}
+          {t('channel.endBefore')}
+          <Link href={'https://t.me/' + channelName} tone="accent" underline="hover" external externalLabel={t('common.opensNewTab')}
+            >{t('channel.endLink')}</Link
+          >{t('channel.endAfter')}
         </p>
       {/if}
     {/if}
@@ -222,26 +224,6 @@
     display: inline-flex;
     align-items: center;
     gap: var(--ui-space-snug);
-  }
-
-  .ch-link {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ui-space-field);
-    min-height: 44px;
-    padding: 0 var(--ui-space-base);
-    color: var(--ui-ink);
-    text-decoration: none;
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
-  @media (hover: hover) {
-    .ch-link:hover {
-      color: var(--ui-accent-text);
-    }
   }
 
   .skeletons {

@@ -52,7 +52,7 @@ body {
 
   :root button,
   :root [role='tab'],
-  :root .ch-link,
+  :root #chTg,
   :root .meta .who,
   :root .ch-end a {
     min-width: 48px;
@@ -147,23 +147,6 @@ body {
   touch-action: pan-y;
 }
 
-.post.swiping {
-  transition: opacity 0.18s;
-}
-
-/* Жест и полёт за край — один transform. Полёт идёт с переходом: карточка
-   уезжает, а не прыгает обратно к центру. */
-.post.swiping,
-.post.flying {
-  transform: translateX(var(--swipe, 0px)) rotate(var(--tilt, 0deg));
-}
-
-/* Пока палец тянет карточку, она живёт в своём слое: сдвиг идёт композитором, без перерисовки
-   текста и тени на каждом движении. Слой снимается, когда жест кончился. */
-.post.swiping {
-  will-change: transform;
-}
-
 /* Штампы жеста: как в приложениях для знакомств, только словами. */
 .stamp {
   position: absolute;
@@ -226,26 +209,13 @@ body {
   color: var(--ui-ink-soft);
 }
 
+/* Кнопка канала — kit Button quiet: здесь только место в строке meta и
+   обрезка длинного названия. */
 .meta .who {
-  color: var(--ui-ink);
-  font-weight: 600;
-  letter-spacing: -0.01em;
   min-width: 0;
-  overflow: hidden;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ui-space-snug);
   max-width: 100%;
-  min-height: 44px;
-  padding: 0 var(--ui-space-snug) 0 0;
-  background: none;
-  border: 0;
-  font: inherit;
+  padding-right: var(--ui-space-snug);
   font-size: 12.5px;
-  cursor: pointer;
-  text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Название канала обрезается с многоточием: текст должен быть блоком. */
@@ -254,12 +224,6 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-@media (hover: hover) {
-  .meta .who:hover {
-    color: var(--ui-accent-text);
-  }
 }
 
 .meta-end {
@@ -292,27 +256,6 @@ body {
   background: var(--ui-accent);
   flex: 0 0 auto;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-accent) 18%, transparent);
-}
-
-.chan-dot {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--ui-radius);
-  overflow: hidden;
-  background: var(--ui-surface-2);
-  color: var(--ui-ink);
-  font-size: 15px;
-  font-weight: 500;
-}
-
-.chan-dot img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
 }
 
 /* ---------- Текст поста ---------- */
@@ -431,6 +374,11 @@ body {
   display: block;
 }
 
+.gal-frame:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
 .gal-frame > img {
   margin: 0;
 }
@@ -542,17 +490,6 @@ body {
   font-size: 12.5px;
   color: var(--ui-ink-soft);
   margin-bottom: var(--ui-space-snug);
-}
-
-.orig a {
-  color: inherit;
-  text-decoration: none;
-}
-
-@media (hover: hover) {
-  .orig a:hover {
-    color: var(--ui-accent-text);
-  }
 }
 
 .quote {
@@ -667,40 +604,10 @@ body {
   border-bottom: 1px solid var(--ui-line);
 }
 
+/* Строка канала — kit ListRow: здесь только её место в строке каталога. */
 .channel-open {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-base);
   flex: 1;
   min-width: 0;
-  background: none;
-  border: 0;
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.channel-mark {
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: var(--ui-radius);
-  overflow: hidden;
-  background: var(--ui-surface-2);
-  color: var(--ui-ink);
-  font-size: 16px;
-  font-weight: 500;
-}
-
-.channel-mark img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
 }
 
 .channel-copy {
@@ -746,29 +653,11 @@ body {
   color: var(--ui-ink-faint);
 }
 
+/* Действие строки каталога — kit Button text: здесь только высота и
+   зелёный цвет включённого состояния. */
 .channel-action {
   flex: 0 0 auto;
   min-height: 44px;
-  padding: 0 var(--ui-space-base);
-  border: 0;
-  border-radius: var(--ui-radius);
-  background: none;
-  color: var(--ui-ink);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ui-space-field);
-}
-
-@media (hover: hover) {
-  .channel-action:hover {
-    background: color-mix(in srgb, var(--ui-ink) 8%, transparent);
-  }
 }
 
 .channel-action.is-on {
@@ -860,33 +749,22 @@ body {
   color: var(--ui-ink-soft);
 }
 
-.pull {
-  height: 0;
-  overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--ui-space-snug);
-  color: var(--ui-ink-soft);
-  font-size: 13px;
+/* Подсказка жеста над лентой: сам жест и индикатор рисует kit
+   PullToRefresh, здесь только постоянная строка для сенсорных экранов —
+   тянуть иначе неоткуда узнать. Без касания она не занимает место. */
+.pull-hint {
+  display: none;
 }
 
-/* На сенсорном широком экране подсказка жеста видна всегда: тянуть иначе
-   неоткуда узнать. Без касания она не занимает место. */
 @media (any-pointer: coarse) {
-  .pull {
+  .pull-hint {
+    display: flex;
+    align-items: center;
+    justify-content: center;
     height: 28px;
+    margin: 0;
+    color: var(--ui-ink-soft);
     font-size: 12px;
-  }
-}
-
-.pull[data-busy] svg {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
   }
 }
 

@@ -4,9 +4,8 @@
    * Канал выбирают в списке, и родитель открывает его в ленте.
    */
   import { createEventDispatcher } from 'svelte';
-  import { Button, Chip, EmptyState, IconButton, Modal, Notice, Separator, Skeleton, TextField } from '@monos/ui';
+  import { Avatar, Icon, Button, Chip, EmptyState, IconButton, ListRow, Modal, Notice, Separator, Skeleton, TextField } from '@monos/ui';
 
-  import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
   import { historyDetail, historyPercent } from '../lib/history.js';
   import { subs, titles, avatars, collections, setSubscription, loadAvatars, renewAvatar } from '../lib/stores.js';
@@ -16,8 +15,6 @@
 
   const dispatch = createEventDispatcher();
 
-  // Мёртвое фото канала уступает место букве: адрес на CDN Telegram живёт недолго.
-  let broken = new Set();
   let history = null;
   let loading = false;
   let requestId = 0;
@@ -79,8 +76,6 @@
     }
   }
 
-
-  const letter = (name) => (String(name || '').trim()[0] || '?').toUpperCase();
 
   // Сколько коллекций у канала. Зависимость должна быть видна прямо в
   // разметке: если магазин читать только внутри функции, Svelte не знает, что
@@ -213,35 +208,31 @@
           {@const item = historyBy.get(channel)}
           {@const name = $titles[channel] || channel}
           <div class="row" data-channel={channel}>
-          <button type="button" class="chan" on:click={() => pickChannel(channel)}>
-            <span class="photo" aria-hidden="true">
-              {#if $avatars.get(channel) && !broken.has($avatars.get(channel))}
-                <img
-                  src={$avatars.get(channel)}
-                  alt=""
-                  loading="lazy"
-                  referrerpolicy="no-referrer"
-                  on:error={() => {
-                    broken = new Set(broken).add($avatars.get(channel));
-                    renewAvatar(channel, $avatars.get(channel));
-                  }}
-                />
-              {:else}
-                {letter(name)}
-              {/if}
-            </span>
+          <ListRow class="chan" on:click={() => pickChannel(channel)}>
+            <svelte:fragment slot="icon">
+              <Avatar
+                src={$avatars.get(channel) || ''}
+                alt=""
+                {name}
+                size="sm"
+                class="!h-9 !w-9"
+                on:error={(event) => renewAvatar(channel, event.detail)}
+              />
+            </svelte:fragment>
             <span class="copy">
               <span class="name">{name}</span>
               {#if item && ['loading', 'waiting', 'paused'].includes(item.state)}
                 <span class="state">{historyDetail(item, cap, $lang)}</span>
               {/if}
             </span>
-            {#if item && item.state === 'loading'}
-              <span class="bar" aria-hidden="true">
-                <span style="width: {historyPercent(item, cap)}%"></span>
-              </span>
-            {/if}
-          </button>
+            <svelte:fragment slot="below">
+              {#if item && item.state === 'loading'}
+                <span class="bar" aria-hidden="true">
+                  <span style="width: {historyPercent(item, cap)}%"></span>
+                </span>
+              {/if}
+            </svelte:fragment>
+          </ListRow>
           <!-- Быстрое «в коллекцию»: канал и его коллекции, без похода в каталог. -->
           <Button variant="secondary" size="sm" class="unsub-btn" on:click={() => dispatch('unsubscribe', channel)}>
             {t('channels.unsubscribe')}
@@ -272,14 +263,14 @@
         {#each $collections as coll (coll.id)}
           <div class="coll">
             <div class="coll-head">
-              <button
-                type="button"
-                class="coll-name"
+              <Button
+                variant="quiet"
+                class="coll-name px-0 justify-start"
                 on:click={() => dispatch('openCollection', coll.id)}
               >
                 <span class="name">{coll.name}</span>
                 <span class="count">{coll.channels.length ? coll.channels.length : t('channels.noChannels')}</span>
-              </button>
+              </Button>
               <!-- Правка коллекции — в родителе: там список подписок и галочки. -->
               <IconButton
                 label={t('channels.editLabel', { name: coll.name })}
@@ -302,9 +293,9 @@
             {#if coll.channels.length}
               <div class="chips">
                 {#each coll.channels as name (name)}
-                  <button type="button" class="tag" on:click={() => pickChannel(name)}>
+                  <Button variant="quiet" size="sm" class="px-0" on:click={() => pickChannel(name)}>
                     <Chip>{$titles[name] || name}</Chip>
-                  </button>
+                  </Button>
                 {/each}
               </div>
             {/if}
@@ -404,55 +395,18 @@
       flex-wrap: wrap;
     }
 
-    .row > .chan {
+    .row > :global(.chan) {
       flex: 1 1 100%;
     }
   }
 
-  .chan {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 2px 12px;
-    width: 100%;
-    padding: 8px;
-    font: inherit;
-    text-align: left;
-    color: var(--ui-ink);
-    background: none;
-    border: 0;
-    border-radius: var(--ui-radius);
-    cursor: pointer;
-  }
-
-  @media (hover: hover) {
-    .chan:hover {
-      background: var(--ui-surface);
-    }
-  }
-
-  .photo {
-    grid-row: 1;
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    overflow: hidden;
-    border-radius: var(--ui-radius);
-    background: var(--ui-surface-2);
-    font-size: 15px;
-    font-weight: 500;
-  }
-
-  .photo img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
+  /* Строка канала — kit ListRow: здесь только её место в ряду. */
+  :global(.chan) {
+    flex: 1;
+    min-width: 0;
   }
 
   .copy {
-    grid-column: 2;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -460,6 +414,7 @@
   }
 
   .name {
+    min-width: 0;
     overflow: hidden;
     font-size: 14px;
     font-weight: 700;
@@ -473,10 +428,10 @@
     font-size: 12px;
     color: var(--ui-ink-faint);
     line-height: 1.45;
+    white-space: normal;
   }
 
   .bar {
-    grid-column: 2;
     height: 4px;
     overflow: hidden;
     border-radius: var(--ui-radius);
@@ -504,23 +459,14 @@
     gap: 8px;
   }
 
-  .coll-name {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
+  /* Имя коллекции — kit Button quiet: здесь только место в шапке. */
+  :global(.coll-name) {
     flex: 1 1 auto;
     min-width: 0;
-    padding: 0;
-    font: inherit;
-    text-align: left;
-    color: var(--ui-ink);
-    background: none;
-    border: 0;
-    cursor: pointer;
   }
 
   @media (hover: hover) {
-    .coll-name:hover .name {
+    :global(.coll-name):hover .name {
       color: var(--ui-accent-text);
     }
   }
@@ -535,13 +481,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
-  }
-
-  .tag {
-    padding: 0;
-    background: none;
-    border: 0;
-    cursor: pointer;
   }
 
   .confirm {

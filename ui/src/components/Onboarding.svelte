@@ -6,13 +6,12 @@
    */
   import { createEventDispatcher } from 'svelte';
   import { get } from 'svelte/store';
-  import { Button, Modal, Notice, Skeleton } from '@monos/ui';
+  import { Avatar, Icon, Button, ListRow, Modal, Notice, Skeleton } from '@monos/ui';
 
-  import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
   import { lang, t } from '../lib/i18n.js';
   import { kfmt } from '../lib/format.js';
-  import { avatars, loadAvatars, setSubscription } from '../lib/stores.js';
+  import { avatars, loadAvatars, renewAvatar, setSubscription } from '../lib/stores.js';
 
   export let open = false;
 
@@ -88,28 +87,30 @@
     {:else}
       <div class="suggests">
         {#each suggestions as channel (channel.username)}
-          <button
-            type="button"
-            class="suggest"
-            class:is-on={picked.has(channel.username)}
+          <ListRow
+            class={picked.has(channel.username) ? 'suggest is-on' : 'suggest'}
             aria-pressed={picked.has(channel.username)}
             on:click={() => toggle(channel.username)}
           >
-            <span class="mark" aria-hidden="true">
-              {#if $avatars.get(channel.username)}
-                <img src={$avatars.get(channel.username)} alt="" loading="lazy" referrerpolicy="no-referrer" />
-              {:else}
-                {(channel.name || channel.username).trim()[0].toUpperCase()}
-              {/if}
-            </span>
+            <svelte:fragment slot="icon">
+              <Avatar
+                src={$avatars.get(channel.username) || ''}
+                alt=""
+                name={channel.name || channel.username}
+                size="md"
+                on:error={(event) => renewAvatar(channel.username, event.detail)}
+              />
+            </svelte:fragment>
             <span class="copy">
               <span class="name">{channel.name || channel.username}</span>
               <span class="meta">@{channel.username}{channel.subs ? ' · ' + kfmt(channel.subs, $lang) + ' ' + t('catalog.subscribers') : ''}</span>
             </span>
-            {#if picked.has(channel.username)}
-              <span class="tick"><Icon name="check" size={18} /></span>
-            {/if}
-          </button>
+            <svelte:fragment slot="trailing">
+              {#if picked.has(channel.username)}
+                <span class="tick"><Icon name="check" size={18} /></span>
+              {/if}
+            </svelte:fragment>
+          </ListRow>
         {/each}
       </div>
     {/if}
@@ -211,48 +212,23 @@
     overflow-y: auto;
   }
 
-  .suggest {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-base);
-    width: 100%;
+  /* Строка подборки — kit ListRow: здесь только рамка карточки и выбранное
+     состояние, раскладку даёт кит. */
+  :global(.suggest) {
     min-height: 56px;
-    padding: var(--ui-space-snug) var(--ui-space-base);
     border: 1px solid var(--ui-line);
     border-radius: var(--ui-radius);
     background: var(--ui-surface);
-    color: var(--ui-ink);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
   }
 
-  .suggest.is-on {
+  :global(.suggest.is-on) {
     border-color: var(--ui-accent);
     background: var(--ui-surface-2);
   }
 
-  .suggest:focus-visible {
+  :global(.suggest:focus-visible) {
     outline: 2px solid var(--ui-focus);
     outline-offset: 2px;
-  }
-
-  .mark {
-    flex: 0 0 auto;
-    display: grid;
-    place-items: center;
-    width: 40px;
-    height: 40px;
-    border-radius: 999px;
-    overflow: hidden;
-    background: var(--ui-surface-2);
-    font-weight: 700;
-  }
-
-  .mark img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
   }
 
   .copy {

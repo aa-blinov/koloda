@@ -6,9 +6,8 @@
    * letters open /verify?token=… and /reset?token=… straight into their mode.
    */
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
-  import { Button, Card, Notice, PasswordField, SegmentedControl, TextField } from '@monos/ui';
+  import { Icon, Button, Card, Notice, PasswordField, SegmentedControl, TextField } from '@monos/ui';
 
-  import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
   import { t } from '../lib/i18n.js';
 
@@ -220,6 +219,10 @@
       <div class="auth-modes">
         <span id="authRegisterMode">
           <SegmentedControl
+            variant="pill"
+            wrap
+            full
+            size="lg"
             options={[
               { value: 'login', label: t('auth.modeLogin') },
               { value: 'register', label: t('auth.modeRegister') },
@@ -391,55 +394,11 @@
   }
 
   .auth-modes {
-    display: flex;
-    justify-content: center;
-    gap: var(--ui-space-base);
     margin-bottom: var(--ui-space-comfortable);
   }
 
-  /* Кит не переносит подписи в кнопках переключателя, а «Уже есть профиль» и
-     «Создать профиль» в одну строку занимают 314 px: экран входа переливался
-     на 44 px при ширине 320. Перенос срабатывает только когда строка не влезает. */
-  .auth-modes :global(button) {
-    white-space: normal;
-  }
-
-  /* Переключатель входа — пилюля: контейнер второй поверхности, выбранный
-     сегмент залит ink с текстом фона (та же пара, что у основного действия
-     кита). Равные половины даёт full у контрола. */
-  .auth-modes :global([role='group']) {
-    width: 100%;
-    min-height: 44px;
-    padding: var(--ui-space-hair);
-    border: 1px solid var(--ui-line);
-    border-radius: 999px;
-    background: var(--ui-surface-2);
-  }
-
-  .auth-modes :global(button) {
-    border-radius: 999px;
-    color: var(--ui-ink-soft);
-    font-size: 11px;
-    letter-spacing: 0.05em;
-  }
-
-  .auth-modes :global(button:not([aria-pressed='true']):hover) {
-    color: var(--ui-ink);
-  }
-
-  .auth-modes :global(button[aria-pressed='true']) {
-    color: var(--ui-bg);
-  }
-
-  .auth-modes :global(button[aria-pressed='true'] > span[aria-hidden='true']) {
-    background: var(--ui-ink);
-    box-shadow: none;
-    border-radius: 999px;
-  }
-
-  .auth-modes :global(button:focus-visible) {
-    outline: 2px solid var(--ui-focus);
-    outline-offset: 2px;
+  #authRegisterMode {
+    display: block;
   }
 
   form {
@@ -451,12 +410,6 @@
   .auth-help {
     color: var(--ui-ink-faint);
     font-size: 12.5px;
-  }
-
-  /* Плейсхолдер кита бледный до нечитаемости: поднимаем до ink-soft. */
-  .auth-screen :global(input::placeholder) {
-    color: var(--ui-ink-soft);
-    opacity: 1;
   }
 
   .auth-text {

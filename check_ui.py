@@ -71,10 +71,12 @@ for path, text in sources.items():
 
 # --- каждая иконка нарисована ---
 
-icon_source = sources.get(os.path.join(SRC, "components", "Icon.svelte"), "")
+# Иконки теперь рисует кит: пути берём из его Icon, а не из своего файла.
+icon_path = os.path.join(UI, "node_modules", "@monos", "ui", "src", "components", "Icon.svelte")
+icon_source = read(icon_path) if os.path.exists(icon_path) else ""
 icon_names = set(re.findall(r"^\s{4}([a-z]+):\s*'", icon_source, re.M))
 if not icon_names:
-    fail("ИКОНКИ: в Icon.svelte нет ни одной иконки")
+    fail("ИКОНКИ: в Icon кита нет ни одной иконки")
 used = set()
 for path, text in sources.items():
     if path.endswith("Icon.svelte"):

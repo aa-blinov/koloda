@@ -13,7 +13,7 @@
    *   history, and the hash follows the screen.
    */
   import { onMount, tick } from 'svelte';
-  import { NavItem, BackButton, BottomNav, Button, Chip, IconButton, SearchField, Toaster } from '@monos/ui';
+  import { Icon, Lightbox, NavItem, BackButton, BottomNav, Button, Chip, IconButton, SearchField, Toaster } from '@monos/ui';
 
   import AuthScreen from './components/AuthScreen.svelte';
   import FeedView from './components/FeedView.svelte';
@@ -22,10 +22,8 @@
   import ProfileView from './components/ProfileView.svelte';
   import ChannelsDialog from './components/ChannelsDialog.svelte';
   import CollectionDialog from './components/CollectionDialog.svelte';
-  import Lightbox from './components/Lightbox.svelte';
   import Onboarding from './components/Onboarding.svelte';
 
-  import Icon from './components/Icon.svelte';
   import { api } from './lib/api.js';
   import { lang, t } from './lib/i18n.js';
   import { phone } from './lib/layout.js';
@@ -647,7 +645,13 @@
         <p class="sync-status" role="status">
           {$syncStatus.message}
           {#if $syncStatus.retry}
-            <button type="button" class="underline" on:click={() => flushPending()}>{t('app.retrySync')}</button>
+            <Button
+              variant="quiet"
+              size="sm"
+              class="px-0 underline"
+              style="color: var(--ui-accent-text)"
+              on:click={() => flushPending()}>{t('app.retrySync')}</Button
+            >
           {/if}
         </p>
       {/if}
@@ -655,7 +659,9 @@
       {#if $undo}
         <p class="undo-bar" id="undoBar" role="status">
           {$undo.text}
-          <button type="button" class="underline" on:click={onUndo}>{t('app.undo')}</button>
+          <Button variant="quiet" size="sm" class="px-0 underline" style="color: var(--ui-accent-text)" on:click={onUndo}
+            >{t('app.undo')}</Button
+          >
         </p>
       {/if}
     </header>
@@ -812,7 +818,25 @@
 
   <Onboarding open={onboardingOpen && !onboarded} on:done={finishOnboarding} on:skip={finishOnboarding} />
 
-  <Lightbox items={lightbox} on:close={() => (lightbox = null)} />
+  <Lightbox
+    open={Boolean(lightbox)}
+    items={lightbox ? lightbox.items : []}
+    index={lightbox ? lightbox.index : 0}
+    loop
+    label={t('lightbox.title')}
+    closeLabel={t('lightbox.close')}
+    previousLabel={t('lightbox.prev')}
+    nextLabel={t('lightbox.next')}
+    zoomInLabel={t('lightbox.zoomIn')}
+    zoomOutLabel={t('lightbox.zoomOut')}
+    resetZoomLabel={t('lightbox.resetZoom')}
+    thumbnailsLabel={t('lightbox.thumbnails')}
+    counterText={(n, total) => t('lightbox.count', { i: n, n: total })}
+    on:close={() => (lightbox = null)}
+    on:change={(event) => {
+      if (lightbox) lightbox = { ...lightbox, index: event.detail };
+    }}
+  />
 
   <Toaster position="bottom-right" dismissLabel={t('common.close')} />
   {/key}
@@ -899,13 +923,6 @@
 
   .search.open {
     display: flex;
-  }
-
-  /* Поле поиска гасит обводку кита (outline-none), и кольца фокуса не было.
-     Кольцо то же, что у остальных контролов. */
-  .search :global(input:focus-visible) {
-    outline: 2px solid var(--ui-focus);
-    outline-offset: 2px;
   }
 
   .search-toggle {
@@ -1040,16 +1057,6 @@
 
   .undo-bar {
     color: var(--ui-ink);
-  }
-
-  .underline {
-    background: none;
-    border: 0;
-    padding: 0;
-    font: inherit;
-    color: var(--ui-accent-text);
-    text-decoration: underline;
-    cursor: pointer;
   }
 
   /* Телефон: узкий экран или палец вместо мыши. Телефон в лежачем положении

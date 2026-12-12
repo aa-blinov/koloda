@@ -5,9 +5,8 @@
    */
   import { createEventDispatcher } from 'svelte';
   import { get } from 'svelte/store';
-  import { Button, copyText, toast } from '@monos/ui';
+  import { Avatar, Icon, IconButton, Button, Link, copyText, toast } from '@monos/ui';
 
-  import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
   import { when, viewsText, postKey, postLink } from '../lib/format.js';
   import { markRead, markUnread, renewAvatar } from '../lib/stores.js';
@@ -18,8 +17,10 @@
   export let title = '';
   export let avatar = '';
   export let saved = false;
-  // Верхняя карточка колоды: только она принимает жест и команды кнопок.
-  export let front = false;
+  // Сдвиг верхней карточки колоды и её полёт: их ведёт kit SwipeDeck,
+  // карточка только штампует слово стороны. В обычной ленте — 0 и false.
+  export let offset = 0;
+  export let flying = false;
   // Подпись штампа при жесте влево: в ленте «Сохранить», в сохранённом — убрать.
   export let leftLabel = t('post.save');
 
@@ -28,7 +29,6 @@
   let media = post.media || [];
   let loading = false;
   let fresh = false; // the addresses were asked for once already
-  let failedAvatar = ''; // the address of the photo that did not open: the letter stands in until a new one comes
 
   // Медиа обновляем только при смене самого объекта поста: иначе перерисовка
   // родителя (например, отметка прочитанного) возвращала протухшие адреса
@@ -41,8 +41,6 @@
   }
   // Кастомные реакции (Premium) без символа не показываем: в старых записях кэша они ещё есть.
   $: reactions = (post.reactions || []).filter((r) => r.emoji);
-
-  $: letter = (String(title || post.channel).trim()[0] || '?').toUpperCase();
 
   function channelLabel() {
     if (title) return title;
@@ -104,8 +102,12 @@
 
   function openLightbox(index) {
     const items = media
-      .map((m) => (m.k === 'v' ? { type: 'video', url: m.u } : { type: 'image', url: m.u }))
-      .filter((m) => m.url);
+      .map((m) =>
+        m.k === 'v'
+          ? { src: m.u, kind: 'video', poster: m.p || undefined, alt: t('lightbox.video') }
+          : { src: m.u, alt: t('lightbox.frameAlt') }
+      )
+      .filter((m) => m.src);
     dispatch('lightbox', { items, index });
   }
 
@@ -122,83 +124,9 @@
     }
   }
 
-  // --- жест по карточке, как в приложениях для знакомств ---
-  //
-  // Вправо — отметить прочитанным, влево — сохранить. Вертикаль остаётся
-  // прокрутке ленты: жест признаётся горизонтальным только когда он явно
-  // горизонтальный, иначе лента едет мимо.
-  let swipeX = 0;
-  let swiping = false;
-  let flying = false;
-  let startX = 0;
-  let startY = 0;
-
-  const SWIPE_START = 14; // с какого смещения жест считается горизонтальным
-  const SWIPE_TRIGGER = 92; // с какого смещения действие срабатывает
-  const FLY = 600; // куда уезжает карточка: за край экрана
-  const FLY_MS = 220; // сколько ждём, пока карточка уедет, и только потом убираем
-
-  function onTouchStart(event) {
-    if (!front || event.touches.length !== 1) return;
-    startX = event.touches[0].clientX;
-    startY = event.touches[0].clientY;
-    swipeX = 0;
-    swiping = false;
-  }
-
-  function onTouchMove(event) {
-    if (!front || event.touches.length !== 1) return;
-    const dx = event.touches[0].clientX - startX;
-    const dy = event.touches[0].clientY - startY;
-    if (!swiping) {
-      if (Math.abs(dx) < SWIPE_START) return;
-      if (Math.abs(dx) < Math.abs(dy) * 1.5) return;
-      swiping = true;
-    }
-    swipeX = dx;
-    dispatch('lift', Math.min(1, Math.abs(dx) / SWIPE_TRIGGER));
-  }
-
-  function onTouchEnd() {
-    if (!front) return;
-    if (!swiping) {
-      swipeX = 0;
-      return;
-    }
-    swiping = false;
-    if (swipeX >= SWIPE_TRIGGER) commit('right');
-    else if (swipeX <= -SWIPE_TRIGGER) commit('left');
-    else {
-      swipeX = 0;
-      dispatch('lift', 0);
-    }
-  }
-
-  // Жест и кнопки под колодой идут одним путём: карточка уезжает за край, и
-  // только потом колода её убирает. Повторное нажатие во время полёта ничего
-  // не делает. Следующая карточка поднимается до полного размера.
-  // Отметки и сохранение меняет колода, а не карточка: она же знает, как
-  // вернуть пост в начало, если читатель нажмёт «Вернуть». Сюда уходит состояние
-  // до жеста — оно нужно для отмены.
-  function commit(direction) {
-    if (flying) return;
-    flying = true;
-    swiping = false;
-    dispatch('lift', 1);
-    swipeX = direction === 'right' ? FLY : -FLY;
-    const was = { read, saved };
-    setTimeout(() => dispatch('swipe', { direction, post, was }), FLY_MS);
-  }
-
-  // Кнопки под колодой шлют команду сюда: её принимает только верхняя карточка.
-  // «Поделиться» — кнопка под колодой, не жест: ссылка уходит, карточка остаётся на месте.
-  function onDeckAction(event) {
-    if (!front) return;
-    if (event.detail === 'share') share();
-    else commit(event.detail);
-  }
-
-  $: tilt = Math.max(-14, Math.min(14, swipeX / 18));
+  // Штамп виден, пока карточку тянут, и только до полёта: сбоку, который
+  // остаётся на виду, — уезжающая карточка унесла бы надпись за край.
+  $: swiping = !flying && (offset > 8 || offset < -8);
 
   function toggleSave() {
     dispatch('toggleSave', { post, saved });
@@ -210,25 +138,11 @@
   }
 </script>
 
-<article
-  class="post"
-  class:read
-  class:swiping
-  class:flying
-  data-post={postKey(post)}
-  style="--swipe: {swipeX}px; --tilt: {tilt}deg"
-  on:touchstart={onTouchStart}
-  on:touchmove|passive={onTouchMove}
-  on:touchend={onTouchEnd}
-  on:touchcancel={onTouchEnd}
-  on:deckaction={onDeckAction}
->
-  <!-- Штамп с той стороны, которая остаётся на виду: карточка уезжает
-       в другую, и надпись была бы за краем экрана. -->
-  {#if swiping && swipeX > 8}
-    <span class="stamp stamp-left" style:opacity={Math.min(1, swipeX / 100)}>{t('post.stampRead')}</span>
-  {:else if swiping && swipeX < -8}
-    <span class="stamp stamp-right" style:opacity={Math.min(1, -swipeX / 100)}>{leftLabel}</span>
+<article class="post" class:read data-post={postKey(post)}>
+  {#if swiping && offset > 8}
+    <span class="stamp stamp-left" style:opacity={Math.min(1, offset / 100)}>{t('post.stampRead')}</span>
+  {:else if swiping && offset < -8}
+    <span class="stamp stamp-right" style:opacity={Math.min(1, -offset / 100)}>{leftLabel}</span>
   {/if}
   <div class="meta">
     <!-- Непрочитанность стоит рядом с кнопкой, а не внутри неё: иначе
@@ -237,22 +151,19 @@
       <span class="dot" aria-hidden="true"></span>
       <span class="sr-only">{t('post.unread')}</span>
     {/if}
-    <button type="button" class="who" title={t('post.channelTip')} on:click={openChannel}>
-      <span class="chan-dot" aria-hidden="true">
-        {#if avatar && avatar !== failedAvatar}
-          <img src={avatar} alt="" loading="lazy" referrerpolicy="no-referrer"
-               on:error={() => {
-                 failedAvatar = avatar;
-                 renewAvatar(post.channel, avatar);
-               }} />
-        {:else}
-          {letter}
-        {/if}
-      </span>
+    <Button variant="quiet" class="who px-0 justify-start" title={t('post.channelTip')} on:click={openChannel}>
+      <Avatar
+        src={avatar}
+        alt=""
+        name={channelLabel()}
+        size="sm"
+        class="!h-9 !w-9"
+        on:error={(event) => renewAvatar(post.channel, event.detail)}
+      />
       <!-- Название — отдельным элементом: многоточие действует на текст внутри
            блока, а не на анонимный флекс-элемент кнопки. -->
       <span class="who-name">{channelLabel()}</span>
-    </button>
+    </Button>
 
     <span class="meta-end">
       {#if post.views}
@@ -271,7 +182,9 @@
       <span>
         {t('post.forwardedFrom')}
         {#if post.fwd.url}
-          <a href={post.fwd.url} target="_blank" rel="noopener">{post.fwd.name || 'Telegram'}</a>
+          <Link href={post.fwd.url} tone="soft" underline="hover" external externalLabel={t('common.opensNewTab')}
+            >{post.fwd.name || 'Telegram'}</Link
+          >
         {:else}
           {post.fwd.name || 'Telegram'}
         {/if}
@@ -310,15 +223,15 @@
               style="--ar: {item.ar || '1/1'}"
             ></video>
           {:else}
-            <button type="button" class="gal-frame" on:click={() => openLightbox(index)}>
-              <img
-                alt={t('post.frameAlt')}
-                loading="lazy"
-                data-src={item.u}
-                on:error={reload}
-                use:lazy
-              />
-            </button>
+            <IconButton
+              bare
+              label={t('post.frameAlt')}
+              tooltipText=""
+              class="gal-frame"
+              on:click={() => openLightbox(index)}
+            >
+              <img alt={t('post.frameAlt')} loading="lazy" data-src={item.u} on:error={reload} use:lazy />
+            </IconButton>
           {/if}
         {/each}
       </div>
