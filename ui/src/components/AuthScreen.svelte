@@ -208,7 +208,7 @@
   <div class="auth-card">
     <Card>
     <div class="auth-brand">
-      <Icon name="send" size={20} />
+      <Icon name="deck" size={22} />
       <span>Колода</span>
     </div>
     <h1>{titleFor(mode)}</h1>

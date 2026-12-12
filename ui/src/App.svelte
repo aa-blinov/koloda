@@ -488,7 +488,7 @@
        панель: там до верха экрана тянуться не надо. -->
   <aside class="side" aria-label={t('app.navSide')}>
     <div class="side-brand">
-      <Icon name="send" size={20} />
+      <Icon name="deck" size={22} />
       <span>Колода</span>
     </div>
 

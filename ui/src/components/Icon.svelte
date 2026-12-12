@@ -28,6 +28,8 @@
     expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
     collapse: '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>',
     send: '<path d="m21 3-9.5 9.5M21 3l-6.5 18-3.5-7-7-3.5Z"/>',
+    // Фирменный знак: веер из трёх карт колоды.
+    deck: '<rect x="8" y="6" width="8" height="13" rx="1.6" transform="rotate(-20 12 20)"/><rect x="8" y="6" width="8" height="13" rx="1.6" transform="rotate(20 12 20)"/><rect x="8" y="4.5" width="8" height="14.5" rx="1.6"/><path d="M12 9.4l1.7 2.3-1.7 2.3-1.7-2.3Z"/>',
     chevron: '<path d="m6 9 6 6 6-6"/>',
     bookmark: '<path d="M6.5 3.5h11v17L12 16.6l-5.5 4z"/>',
     share: '<circle cx="18" cy="5.5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="m8.2 10.8 7.6-4.1M8.2 13.2l7.6 4.1"/>',
