@@ -366,6 +366,8 @@
 
   .auth-brand {
     display: flex;
+    flex-direction: row-reverse;
+    justify-content: space-between;
     align-items: center;
     gap: var(--ui-space-snug);
     color: var(--ui-ink-soft);
