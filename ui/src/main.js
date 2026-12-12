@@ -6,9 +6,13 @@ import './app.css';
 
 // Профиль устройства кита: высоты полос и касания берутся от него. Касание —
 // телефон или планшет, и тогда различаем iOS и Android по устройству.
-const touch = window.matchMedia('(pointer: coarse)').matches;
+const coarsePointer = window.matchMedia('(pointer: coarse)');
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
-document.documentElement.dataset.profile = touch ? (ios ? 'iphone' : 'android') : 'desktop';
+function applyProfile() {
+  document.documentElement.dataset.profile = coarsePointer.matches ? (ios ? 'iphone' : 'android') : 'desktop';
+}
+applyProfile();
+if (coarsePointer.addEventListener) coarsePointer.addEventListener('change', applyProfile);
 
 const app = new App({ target: document.getElementById('app') });
 

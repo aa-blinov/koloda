@@ -11,7 +11,7 @@
   import { api } from '../lib/api.js';
   import { searchValue } from '../lib/search.js';
   import { catRu, kfmt } from '../lib/format.js';
-  import { subs, avatars, titles, setSubscription, showUndo, loadAvatars, renewAvatar } from '../lib/stores.js';
+  import { subs, avatars, titles, setSubscription, showUndo, loadAvatars, renewAvatar, expireSession } from '../lib/stores.js';
 
   const dispatch = createEventDispatcher();
 
@@ -58,12 +58,25 @@
     name: (a, b) => a.name.localeCompare(b.name, 'ru'),
   };
 
+  let controller = null;
+
   async function load(append = false) {
     loading = true;
     failed = false;
+    // Первая страница собирается с нуля: retry после упавшей догрузки иначе
+    // прибавлял её длину к старому offset, и следующая страница пропускалась.
+    if (!append) {
+      channels = [];
+      offset = 0;
+    }
     const id = ++requestId;
+    if (controller) controller.abort();
+    controller = new AbortController();
     try {
-      const answer = await api.catalog({ q: query.trim(), category, offset: append ? offset : 0 });
+      const answer = await api.catalog(
+        { q: query.trim(), category, offset: append ? offset : 0, sort },
+        { signal: controller.signal }
+      );
       if (id !== requestId) return;
       const found = answer.channels || [];
       for (const channel of found) names.set(channel.username, channel);
@@ -84,7 +97,8 @@
       loadAvatars(channels.map((c) => c.username));
       dispatch('ready', { key: screenKey });
     } catch (err) {
-      if (id !== requestId) return;
+      if (expireSession(err)) return;
+      if (id !== requestId || (err && err.name === 'AbortError')) return;
       failed = true;
     } finally {
       if (id === requestId) loading = false;
@@ -105,15 +119,20 @@
   }
 
   function pickCategory(slug) {
+    // Загрузку запускает watcher по queryKey: ручной вызов здесь давал второй
+    // одинаковый запрос подряд.
     category = slug;
     channels = [];
     offset = 0;
-    load(false);
   }
 
   function pickSort(value) {
+    // Порядок задаёт сервер по выборке из нескольких страниц: пересортировка
+    // уже загруженного списка показывала свежих только среди показанных.
     sort = value;
-    channels = [...channels].sort(compare[value] || compare.subs);
+    channels = [];
+    offset = 0;
+    load(false);
   }
 
   // Ряд категорий прокручивается вбок: край, за которым ещё чипы, помечаем
@@ -142,16 +161,25 @@
     load(false);
   }
 
+  let adding = false;
+
   async function addByLink(event) {
     event.preventDefault();
+    if (adding) return;
     linkError = '';
     linkState = 'Проверяю канал…';
-    const name = link.trim().replace(/^https?:\/\/(www\.)?t\.me\//, '').replace(/^@/, '').split('/')[0];
+    const name = link.trim().replace(/^https?:\/\/(www\.)?t\.me\/(s\/)?/, '').replace(/^@/, '').split('/')[0];
     if (!name) {
       linkError = 'Напиши имя канала или ссылку на него.';
       linkState = '';
       return;
     }
+    if (!/^[A-Za-z0-9_]{3,32}$/.test(name)) {
+      linkError = 'Неверное имя канала. Проверь ссылку: нужно имя от 3 до 32 символов.';
+      linkState = '';
+      return;
+    }
+    adding = true;
     try {
       const answer = await api.check(name);
       setSubscription(name, true);
@@ -161,6 +189,8 @@
     } catch (err) {
       linkError = err && err.message ? err.message : 'Канал не найден.';
       linkState = '';
+    } finally {
+      adding = false;
     }
   }
 
@@ -181,12 +211,16 @@
 
   onMount(() => {
     loadCategories();
-    load(false);
+    // Первую страницу грузит watcher по queryKey при инициализации; второй
+    // вызов здесь дублировал запрос.
     const onSearch = (event) => {
       query = searchValue(event);
     };
     window.addEventListener('koloda:search', onSearch);
-    return () => window.removeEventListener('koloda:search', onSearch);
+    return () => {
+      window.removeEventListener('koloda:search', onSearch);
+      if (controller) controller.abort();
+    };
   });
 </script>
 
@@ -279,7 +313,7 @@
       <Skeleton height="5rem" />
       <Skeleton height="5rem" />
     </div>
-  {:else if failed}
+  {:else if failed && !channels.length}
     <EmptyState title="Каталог недоступен" description="Проверь соединение и попробуй ещё раз.">
       <svelte:fragment slot="actions">
         <Button on:click={() => load(false)}>Попробовать снова</Button>
@@ -288,6 +322,9 @@
   {:else if !channels.length}
     <EmptyState title="Ничего не нашлось" description="Измени запрос или выбери категорию." />
   {:else}
+    {#if failed}
+      <Notice tone="warning" title="Не удалось загрузить ещё каналы">Уже показанные остались на месте.</Notice>
+    {/if}
     {#each channels as channel (channel.username)}
       <article class="channel-entry">
         <button
@@ -304,7 +341,7 @@
                 referrerpolicy="no-referrer"
                 on:error={() => {
                   brokenAvatars = new Set(brokenAvatars).add($avatars.get(channel.username));
-                  renewAvatar(channel.username);
+                  renewAvatar(channel.username, $avatars.get(channel.username));
                 }}
               />
             {:else}
@@ -443,7 +480,7 @@
 
   .chip {
     flex: 0 0 auto;
-    min-height: 36px;
+    min-height: 44px;
     padding: 0 var(--ui-space-base);
     border: 1px solid var(--ui-line);
     border-radius: var(--ui-radius);

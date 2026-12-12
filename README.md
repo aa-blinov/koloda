@@ -234,7 +234,7 @@ travel to the other device. The server checks both against a list and answers
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `theme` | `dark` | `dark`, `light` or `auto`. `auto` follows `prefers-color-scheme`. |
-| `font` | `mono` | `mono` (JetBrains Mono), `sans`, `serif` or `grotesk`. |
+| `font` | `mono` | `mono` (Medeo Mono), `sans` or `pixel` from the Monos kit. |
 
 `config.example.json` holds an optional `api_id`, `api_hash` and
 `limit_per_channel`. `sync.py` reads that file; the current service takes the
@@ -319,5 +319,5 @@ needs posts which the stand does not have is SKIP, not PASS.
 
 The service is under the MIT licence ([`LICENSE`](LICENSE)). `qrcodegen.py` is
 under the MIT licence of Project Nayuki, and the faces come from the Monos kit,
-which keeps their licences beside them (SIL Open Font License 1.1 for JetBrains
-Mono, Inter and Source Serif 4).
+which keeps their licences beside them (SIL Open Font License 1.1 for the
+Medeo faces).

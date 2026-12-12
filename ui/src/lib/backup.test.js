@@ -68,6 +68,11 @@ describe('buildChannelList', () => {
     expect(buildChannelList(['durov', 'hardcoded'])).toBe(
       'https://t.me/durov\nhttps://t.me/hardcoded\n'
     );
-    expect(buildChannelList([])).toBe('\n');
+    expect(buildChannelList([])).toBe('');
+  });
+
+  it('skips private channel keys: they have no t.me address', () => {
+    expect(buildChannelList(['durov', 'private:-1001234567890'])).toBe('https://t.me/durov\n');
+    expect(buildChannelList(['private:-1001234567890'])).toBe('');
   });
 });

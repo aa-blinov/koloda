@@ -3,8 +3,7 @@
    * The profile: the account, the data, the look and the help. The Telegram
    * panel lives here too — it is the way to the private channels.
    */
-  import { onMount } from 'svelte';
-  import { createEventDispatcher } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
   import { Button, DescriptionList, Kbd, Notice, SegmentedControl, Select, Separator, Tabs, TextField } from '@monos/ui';
 
@@ -13,10 +12,8 @@
   import { buildChannelList, parseBackup, parseChannelList } from '../lib/backup.js';
   import {
     session, settings, saveSettings, THEMES, MODES, FONTS, setSubscription,
-    subs, applyState, refreshCollections,
+    subs, reads, collections, applyState, refreshCollections, pullState, clearBrowserState,
   } from '../lib/stores.js';
-
-  const dispatch = createEventDispatcher();
 
   // У палитр кита есть имена: «gruvbox» в списке выглядит как служебный код.
   const THEME_NAMES = {
@@ -36,7 +33,7 @@
   const fontOptions = [
     { value: 'mono', label: 'Моно' },
     { value: 'sans', label: 'Без засечек' },
-    { value: 'serif', label: 'С засечками' },
+    { value: 'pixel', label: 'Пиксельный' },
   ];
 
   const keys = [
@@ -67,11 +64,19 @@
 
   $: if ($session && !$session.email && !email) email = '';
 
+  let pollTimer = null;
+  let pollAlive = true;
+
   onMount(() => {
     loadTelegram();
     const onHelp = () => (tab = 'help');
     window.addEventListener('koloda:help', onHelp);
     return () => window.removeEventListener('koloda:help', onHelp);
+  });
+
+  onDestroy(() => {
+    pollAlive = false;
+    if (pollTimer) clearTimeout(pollTimer);
   });
 
   async function loadTelegram() {
@@ -99,6 +104,13 @@
       await api.setEmail(password, email.trim());
       emailMessage = 'Почта сохранена. Подтверди её по ссылке из письма.';
       password = '';
+      // Сессия в сторе иначе показывала старую почту до перезагрузки.
+      try {
+        const me = await api.me();
+        if (me && me.account) session.set(me.account);
+      } catch (err) {
+        // Подсказки обновит следующий вход: сохранение уже прошло.
+      }
     } catch (err) {
       emailProblem = err && err.message ? err.message : 'Не удалось сохранить почту.';
     } finally {
@@ -126,10 +138,15 @@
     } catch (err) {
       // The session is gone anyway: the server will not accept the old cookie.
     }
+    clearBrowserState();
     location.reload();
   }
 
+  let tgStarting = false;
+
   async function tgStart() {
+    if (tgStarting || tgToken) return;
+    tgStarting = true;
     tgProblem = '';
     tgState = 'Жду подтверждения в Telegram…';
     try {
@@ -146,11 +163,13 @@
     } catch (err) {
       tgProblem = err && err.message ? err.message : 'Не удалось начать вход.';
       tgState = '';
+    } finally {
+      tgStarting = false;
     }
   }
 
   async function poll() {
-    if (!tgToken) return;
+    if (!pollAlive || !tgToken) return;
     try {
       const answer = await api.tgLinkPoll(tgToken);
       if (answer.state === 'done') {
@@ -167,7 +186,7 @@
         return;
       }
       if (answer.qr) tgQr = answer.qr;
-      setTimeout(poll, 1500);
+      if (pollAlive) pollTimer = setTimeout(poll, 1500);
     } catch (err) {
       tgProblem = err && err.message ? err.message : 'Вход прерван.';
       tgState = '';
@@ -175,6 +194,7 @@
   }
 
   async function tgCancel() {
+    if (pollTimer) clearTimeout(pollTimer);
     if (tgToken) {
       try {
         await api.tgLinkCancel(tgToken);
@@ -192,7 +212,13 @@
     try {
       if (action === 'sync') {
         const answer = await api.tgSync();
-        tgState = answer && answer.found ? 'Каналов найдено: ' + answer.found : 'Приватных каналов не найдено';
+        const saved = answer && typeof answer.saved === 'number' ? answer.saved : 0;
+        const failedCount = answer && Array.isArray(answer.errors) ? answer.errors.length : 0;
+        tgState = saved
+          ? 'Обновлено публикаций: ' + saved + (failedCount ? ', не обновилось каналов: ' + failedCount : '')
+          : failedCount
+            ? 'Не удалось обновить каналы: ' + failedCount
+            : 'Новых публикаций не нашлось';
       } else if (action === 'discover') {
         const answer = await api.tgDiscover();
         tgState = 'Каналов найдено: ' + answer.found;
@@ -230,6 +256,9 @@
     backupProblem = '';
     dataBusy = true;
     try {
+      const beforeSubs = get(subs).length;
+      const beforeReads = get(reads).size;
+      const beforeCollections = get(collections).length;
       const parsed = parseBackup(await file.text());
       const answer = await api.mergeState({
         subs: parsed.subs,
@@ -238,8 +267,14 @@
       });
       applyState(answer);
       await refreshCollections();
-      const parts = ['каналов ' + parsed.subs.length, 'отметок ' + parsed.reads.length];
-      if (parsed.collections.length) parts.push('коллекций ' + parsed.collections.length);
+      // Сервер мог не взять подписки (профиль не пустой) или часть имён: считаем
+      // фактический прирост, а не размер файла.
+      const parts = [
+        'добавлено каналов ' + Math.max(0, (answer.subs || []).length - beforeSubs),
+        'отметок ' + Math.max(0, (answer.reads || []).length - beforeReads),
+      ];
+      const addedCollections = Math.max(0, get(collections).length - beforeCollections);
+      if (addedCollections) parts.push('коллекций ' + addedCollections);
       backupMessage = 'Загружено: ' + parts.join(', ') + '.';
     } catch (err) {
       backupProblem = err && err.message ? err.message : 'Не удалось загрузить файл.';
@@ -258,11 +293,12 @@
     listProblem = '';
     dataBusy = true;
     try {
+      const beforeSubs = get(subs).length;
       const names = parseChannelList(await file.text());
       if (!names.length) throw new Error('В файле нет ссылок на каналы.');
       const answer = await api.mergeState({ subs: names, reads: [], collections: [] });
       applyState(answer);
-      listMessage = 'Загружено каналов: ' + names.length + '.';
+      listMessage = 'Добавлено каналов: ' + Math.max(0, (answer.subs || []).length - beforeSubs) + '.';
     } catch (err) {
       listProblem = err && err.message ? err.message : 'Не удалось загрузить список.';
     } finally {
@@ -271,22 +307,24 @@
   }
 
   function downloadChannelList() {
-    const names = get(subs);
+    const text = buildChannelList(get(subs));
+    const count = text.split('\n').filter(Boolean).length;
     listMessage = '';
     listProblem = '';
-    if (!names.length) {
-      listProblem = 'Подписок пока нет, список пустой.';
+    if (!count) {
+      listProblem = 'Публичных каналов пока нет, список пустой.';
       return;
     }
-    const url = URL.createObjectURL(new Blob([buildChannelList(names)], { type: 'text/plain' }));
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = 'koloda-kanaly.txt';
     document.body.append(link);
     link.click();
     link.remove();
-    URL.revokeObjectURL(url);
-    listMessage = 'Список скачан: каналов ' + names.length + '.';
+    // Отзыв — в следующем тике: синхронный revoke в части браузеров рвёт старт загрузки.
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    listMessage = 'Список скачан: каналов ' + count + '.';
   }
 </script>
 
@@ -390,7 +428,16 @@
                     <Button
                       variant="text"
                       size="sm"
-                      on:click={() => api.tgSubscribe(channel.channel, !channel.subscribed).then(loadTelegram)}
+                      on:click={async () => {
+                        tgProblem = '';
+                        try {
+                          await api.tgSubscribe(channel.channel, !channel.subscribed);
+                          await pullState();
+                          await loadTelegram();
+                        } catch (err) {
+                          tgProblem = err && err.message ? err.message : 'Не получилось изменить подписку.';
+                        }
+                      }}
                     >
                       {channel.subscribed ? 'Убрать из ленты' : 'Добавить в ленту'}
                     </Button>
@@ -600,7 +647,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--ui-space-field);
-    min-height: 36px;
+    min-height: 44px;
     color: var(--ui-ink);
     text-decoration: none;
     font-size: 12px;

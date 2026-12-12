@@ -22,8 +22,53 @@ All notable changes to koloda. Versions are ordered newest first.
 - A browser check X5 walks the narrow phones: no screen spills sideways from a width of
   320 px, and the labels of the profile tabs are not cut short.
 
+### Changed
+
+- The deck teaches its gestures: a one-time hint line says right is read and
+  left is save, the refresh and full-screen buttons carry words instead of
+  icons alone, and pull-to-refresh shows its hint on touch-wide screens.
+  Creating a collection opens its editor right away, and a "Клавиши" button
+  opens the shortcut help without knowing the `?` key.
+- The catalog sorts by subscribers and by freshness on the server over a
+  three-page pool instead of re-sorting the loaded page: "По свежести" now
+  means the freshest of the pool, not of the first forty the API happened
+  to return.
+- The interface kit is monos-ui 3.5.3 (was 1.5.1). The faces are now Medeo
+  Mono, Medeo Sans and Medeo Pixel: there is no serif face anymore, and a
+  profile saved with `serif` reads as `pixel`. The server serves the pixel
+  face's `.woff` file, which the asset type table did not know.
+
 ### Fixed
 
+- A background media sweep and a stale channel snapshot no longer overwrite
+  each other's fresh links, posts deleted in Telegram are removed from the
+  cache (with their saved marks and read marks), and a channel known by both
+  an alias and its canonical name no longer holds every post twice.
+- Saving a collection from a stale screen no longer overwrites a newer save
+  from another device: collections carry a version, and a stale save answers
+  409 with the current composition.
+- Read marks and subscriptions answer with a delta instead of the whole state
+  (up to 20 000 read marks), and the periodic state check asks by version and
+  answers "unchanged" when nothing moved.
+- Private channels found by a Telegram sign-in could not be subscribed to: the
+  discovered key was built from the bare Telethon id (`private:123…`) while the
+  subscription and the feed expect the marked form (`private:-100123…`), so the
+  subscription always answered 400.
+- Unsubscribing a private channel poisoned the offline queue for good: the
+  unsubscribe went to the public subscription route, which refuses private keys,
+  and every later change stood behind it. Private subscriptions now go through
+  their own route, saves join the same offline queue as read marks, and a change
+  the server refuses outright is dropped with a message instead of blocking the
+  queue forever.
+- Moving from one channel screen straight to another kept the first channel's
+  posts under the second channel's name, and the save button on a channel page
+  never showed or removed a saved post.
+- `/api/check` walked to t.me synchronously on every request with no cache
+  limit, and a stale feed error survived a successful check. It now serves a
+  fresh cache, queues live checks with the other on-demand requests, and clears
+  the failure on success.
+- The migration of the old media columns into `media` left the column empty:
+  backfilled history lost its frames for good. The values are carried over now.
 - The QR of the Telegram sign-in was black on black: `qrsvg.py` colours the code with
   `.qr-paper` and `.qr-ink`, but `index.html` no longer defined them. The page defines both,
   and a browser check D4 walks the whole sign-in screen to make sure the code is scannable.

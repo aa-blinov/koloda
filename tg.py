@@ -141,7 +141,14 @@ def loop():
 def run(coro, timeout=120):
     """Отправляет корутину в фоновый цикл и ждёт результат."""
     future = asyncio.run_coroutine_threadsafe(coro, loop())
-    return future.result(timeout=timeout)
+    try:
+        return future.result(timeout=timeout)
+    except TimeoutError:
+        # Иначе корутина продолжает жить в цикле, вызывающий поток отпускает
+        # замок профиля — и следующая операция открывает второй клиент на том
+        # же файле сессии, пока первый ещё работает.
+        future.cancel()
+        raise
 
 
 # --- вход ----------------------------------------------------------------------------
@@ -299,18 +306,27 @@ def _account(me):
 # --- каналы --------------------------------------------------------------------------
 async def _discover(profile):
     client = _client(profile)
-    await client.connect()
-    if not await client.is_user_authorized():
-        raise TelegramMissing("профиль не подключён к Telegram")
-    rows = []
-    async for dialog in client.iter_dialogs():
-        entity = dialog.entity
-        if not getattr(entity, "broadcast", False):
-            continue
-        rows.append({"channel": f"{PREFIX}{entity.id}", "entity_id": entity.id,
-                     "title": dialog.name, "private": 1})
-    await client.disconnect()
-    return rows
+    try:
+        await client.connect()
+        if not await client.is_user_authorized():
+            raise TelegramMissing("профиль не подключён к Telegram")
+        rows = []
+        async for dialog in client.iter_dialogs():
+            entity = dialog.entity
+            if not getattr(entity, "broadcast", False):
+                continue
+            # entity.id — голое число; ключ канала в ленте — marked id
+            # private:-100…: без -100 подписка и лента ключ не узнают.
+            rows.append({"channel": f"{PREFIX}-100{entity.id}", "entity_id": entity.id,
+                         "title": dialog.name, "private": 1})
+        return rows
+    finally:
+        # Клиент держит файл сессии открытым: при ошибке после connect его
+        # тоже отключаем, иначе соединение и файл утекают до перезапуска.
+        try:
+            await client.disconnect()
+        except Exception:
+            pass
 
 
 def discover(profile):
@@ -330,9 +346,18 @@ def _media_kind(m):
 async def _fetch(profile, channel, limit):
     """Тянет последние сообщения канала и отдаёт их в нашей форме."""
     client = _client(profile)
+    try:
+        return await _fetch_with(client, channel, limit)
+    finally:
+        try:
+            await client.disconnect()
+        except Exception:
+            pass
+
+
+async def _fetch_with(client, channel, limit):
     await client.connect()
     if not await client.is_user_authorized():
-        await client.disconnect()
         raise TelegramMissing("профиль не подключён к Telegram")
     entity = await client.get_entity(int(channel.removeprefix(PREFIX)))
     messages = await client.get_messages(entity, limit=limit)
@@ -371,7 +396,6 @@ async def _fetch(profile, channel, limit):
             "reactions": None, "preview": None, "doc": None,
             "fwd": None, "quote": None, "sticker": None,
         })
-    await client.disconnect()
     return rows
 
 
@@ -419,6 +443,34 @@ def _cache_size():
     return total
 
 
+def _evict_media_until_fits(incoming):
+    """Кэш полон: удаляем самые старые файлы, пока новый не поместится."""
+    media_dir = os.path.join(TG_DIR, "media")
+    found = []
+    total = 0
+    for root, _dirs, files in os.walk(media_dir):
+        for name in files:
+            if not name.endswith(".bin"):
+                continue
+            path = os.path.join(root, name)
+            try:
+                info = os.stat(path)
+            except OSError:
+                continue
+            found.append((info.st_mtime, path, info.st_size))
+            total += info.st_size
+    for _mtime, path, size in sorted(found):
+        if total + incoming <= CACHE_LIMIT:
+            break
+        for stale in (path, path[:-len(".bin")] + ".mime"):
+            try:
+                os.remove(stale)
+            except OSError:
+                pass
+        total -= size
+    return total + incoming <= CACHE_LIMIT
+
+
 def media(profile, channel, msg_id):
     """Картинка или видео из приватного поста: с диска, если уже скачивали, иначе через MTProto."""
     path = _media_path(profile, channel, msg_id)
@@ -438,12 +490,12 @@ def media(profile, channel, msg_id):
                     pass
     with _lock(profile):
         data, mime = run(_download(profile, channel, msg_id), timeout=120)
-    if _cache_size() + len(data) <= CACHE_LIMIT:
+    if _cache_size() + len(data) <= CACHE_LIMIT or _evict_media_until_fits(len(data)):
         os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
         for suffix, content in ((".bin", data), (".mime", mime.encode())):
             # Пишем во временный файл и переименовываем: прерванная запись
             # больше не оставляет файл, который потом читается как готовый.
-            tmp = path + suffix + ".tmp"
+            tmp = path + suffix + ".%d.tmp" % threading.get_ident()
             with open(tmp, "wb") as f:
                 f.write(content)
             os.chmod(tmp, 0o600)
@@ -459,6 +511,13 @@ def linked(profile):
 
 def drop_session(profile):
     """Выход: стираем файл сессии, иначе вход в аккаунт остаётся жить. Кэш медиа тоже."""
+    # Под замком профиля, как все остальные операции: иначе идущий сейчас
+    # sync после удаления файла продолжит работу и заново запишет данные.
+    with _lock(profile):
+        return _drop_session_locked(profile)
+
+
+def _drop_session_locked(profile):
     # Ожидающий вход отменяем: он успел бы снова записать файл сессии сразу
     # после удаления, и «Telegram отключён» было бы неправдой.
     for token, entry in list(_pending.items()):

@@ -10,6 +10,7 @@ const LS = {
   sub: 'koloda.subs',
   read: 'koloda.reads',
   pending: 'koloda.pending',
+  pendingOwner: 'koloda.pendingOwner',
   view: 'koloda.view',
   showRead: 'koloda.showRead',
   immersive: 'koloda.immersive',
@@ -18,7 +19,7 @@ const LS = {
 
 export const THEMES = ['gruvbox', 'github', 'dracula', 'nord', 'solarized', 'catppuccin'];
 export const MODES = ['dark', 'light', 'auto'];
-export const FONTS = ['sans', 'serif', 'mono'];
+export const FONTS = ['sans', 'pixel', 'mono'];
 
 export const session = writable(null);
 export const subs = writable([]);
@@ -75,8 +76,47 @@ function writeLocal(key, value) {
 const pendingOps = () => readLocal(LS.pending, []);
 const setPendingOps = (ops) => writeLocal(LS.pending, ops);
 
+// Очередь принадлежит профилю: офлайн-изменения пользователя A не должны
+// уйти на сервер от имени пользователя B, который позже войдёт в тот же браузер.
+function pendingOwner() {
+  try {
+    return localStorage.getItem(LS.pendingOwner);
+  } catch (err) {
+    return null;
+  }
+}
+
+function bindPendingOwner(name) {
+  try {
+    if (name) localStorage.setItem(LS.pendingOwner, name);
+  } catch (err) {
+    // Частное окно или полная квота: очередь без владельца просто не переживёт
+    // перезагрузку, как и раньше.
+  }
+}
+
+// Сессия умерла (401): экран входа вместо вечных «проверь соединение».
+export function expireSession(err) {
+  if (err && err.status === 401) {
+    session.set(null);
+    stateReady.set(false);
+    syncStatus.set(null);
+    return true;
+  }
+  return false;
+}
+
+// Поколение изменений состояния: pullState по нему видит, что пока летел его
+// GET, очередь уже успела применить операцию, — и устаревший снимок не кладёт.
+let stateGeneration = 0;
+
+// Версия состояния на сервере: pullState спрашивает её условно и не тащит
+// полный список отметок (до 20 000 строк), когда ничего не изменилось.
+let stateVersion = 0;
+
 export function applyState(data) {
   if (!data) return;
+  if (typeof data.version === 'number') stateVersion = data.version;
   if (Array.isArray(data.subs)) {
     subs.set(data.subs);
     writeLocal(LS.sub, data.subs);
@@ -84,6 +124,14 @@ export function applyState(data) {
   if (Array.isArray(data.reads)) {
     reads.set(new Set(data.reads));
     writeLocal(LS.read, data.reads);
+  }
+  if (Array.isArray(data.applied)) {
+    reads.update((current) => {
+      const next = new Set(current);
+      data.applied.forEach((key) => (data.unread ? next.delete(key) : next.add(key)));
+      return next;
+    });
+    writeLocal(LS.read, [...get(reads)]);
   }
   if (data.settings) applySettings(data.settings);
   if (data.titles && typeof data.titles === 'object') titles.set(data.titles);
@@ -95,7 +143,8 @@ export function replayPending() {
   const nextSubs = new Set(get(subs));
   const nextReads = new Set(get(reads));
   pendingOps().forEach((op) => {
-    if (op.type === 'subscription') op.subscribed ? nextSubs.add(op.channel) : nextSubs.delete(op.channel);
+    if (op.type === 'subscription' || op.type === 'tg_subscription')
+      op.subscribed ? nextSubs.add(op.channel) : nextSubs.delete(op.channel);
     if (op.type === 'read') op.unread ? nextReads.delete(op.post) : nextReads.add(op.post);
   });
   subs.set([...nextSubs]);
@@ -115,7 +164,8 @@ export function applySettings(next) {
   const root = document.documentElement;
   root.dataset.theme = current.theme;
   root.dataset.mode = mode;
-  root.dataset.font = current.font;
+  // monos-ui 2.0 убрал serif: сохранённый 'serif' показываем пиксельным лицом.
+  root.dataset.font = current.font === 'serif' ? 'pixel' : current.font;
   root.dataset.modePref = current.mode;
   syncThemeColor();
 }
@@ -137,15 +187,22 @@ if (darkQuery) {
   });
 }
 
+let settingsSeq = 0;
+
 export async function saveSettings(patch) {
+  const seq = ++settingsSeq;
   applySettings(patch);
   try {
     const answer = await api.saveSettings(get(settings));
+    // Поздний ответ устаревшего запроса не откатывает более новое изменение.
+    if (seq !== settingsSeq) return true;
     if (answer && answer.settings) applySettings(answer.settings);
     syncStatus.set(null);
     return true;
   } catch (err) {
-    syncStatus.set({ message: 'Не удалось сохранить настройки.', retry: false });
+    if (seq === settingsSeq) {
+      syncStatus.set({ message: 'Не удалось сохранить настройки.', retry: false });
+    }
     return false;
   }
 }
@@ -155,11 +212,20 @@ export async function saveSettings(patch) {
 let stateQueue = Promise.resolve();
 
 export function queueStateOp(op) {
+  bindPendingOwner(get(session) && get(session).username);
   const queued = pendingOps();
   queued.push(op);
   setPendingOps(queued);
+  stateGeneration += 1;
   replayPending();
   if (get(stateReady)) drainStateOps();
+}
+
+function sendOp(op) {
+  if (op.type === 'subscription') return api.setSubscription(op.channel, op.subscribed);
+  if (op.type === 'tg_subscription') return api.tgSubscribe(op.channel, op.subscribed);
+  if (op.type === 'saved') return api.setSaved(op.channel, op.msg_id, op.on);
+  return api.readPosts([op.post], op.unread === true);
 }
 
 export function drainStateOps() {
@@ -167,24 +233,40 @@ export function drainStateOps() {
   stateQueue = stateQueue
     .catch(() => {})
     .then(async () => {
+      let droppedAny = false;
       while (pendingOps().length) {
         const op = pendingOps()[0];
-        const data =
-          op.type === 'subscription'
-            ? await api.setSubscription(op.channel, op.subscribed)
-            : await api.readPosts([op.post], op.unread === true);
+        let data;
+        try {
+          data = await sendOp(op);
+        } catch (err) {
+          if (expireSession(err)) return;
+          if (err && [400, 404, 409].includes(err.status)) {
+            droppedAny = true;
+            // Сервер отклонил операцию как есть (битый ключ, нет поста, предел
+            // отметок): повторять её вечно нельзя — она блокировала бы очередь.
+            // Снимаем с головы и говорим об этом, остальные уходят дальше.
+            setPendingOps(pendingOps().slice(1));
+            stateGeneration += 1;
+            syncStatus.set({
+              message: 'Не удалось сохранить одно изменение: ' + err.message + ' Очередь продолжит работу.',
+              retry: false,
+            });
+            continue;
+          }
+          syncStatus.set({ message: 'Не удалось сохранить изменения. Проверь соединение: попробую снова сам, или нажми «Повторить».', retry: true });
+          return;
+        }
         setPendingOps(pendingOps().slice(1));
+        stateGeneration += 1;
         applyState(data);
         replayPending();
-        syncStatus.set(null);
+        // Уведомление о снятой операции не стираем следующим же успехом в той же пачке.
+        if (!droppedAny) syncStatus.set(null);
       }
     })
     .catch((err) => {
-      if (err && err.status === 401) {
-        session.set(null);
-        syncStatus.set(null);
-        return;
-      }
+      if (expireSession(err)) return;
       syncStatus.set({ message: 'Не удалось сохранить изменения. Проверь соединение: попробую снова сам, или нажми «Повторить».', retry: true });
     });
   return stateQueue;
@@ -197,7 +279,10 @@ export function flushPending() {
 }
 
 export function setSubscription(channel, subscribed) {
-  queueStateOp({ type: 'subscription', channel, subscribed });
+  // Приватный канал живёт своим маршрутом: публичный /api/state/subscription
+  // его отклоняет, и операция навсегда вставала головой очереди.
+  const type = typeof channel === 'string' && channel.startsWith('private:') ? 'tg_subscription' : 'subscription';
+  queueStateOp({ type, channel, subscribed });
 }
 
 export function markRead(post) {
@@ -208,15 +293,62 @@ export function markUnread(post) {
   queueStateOp({ type: 'read', post, unread: true });
 }
 
+export function queueSaved(channel, msg_id, on) {
+  queueStateOp({ type: 'saved', post: channel + '/' + msg_id, channel, msg_id, on });
+}
+
+// Сохранения, ещё не ушедшие на сервер: лента и страница канала накладывают их
+// поверх ответа сервера, чтобы офлайн-отметка не терялась при перезагрузке.
+export function pendingSavedOverlay() {
+  const overlay = new Map();
+  for (const op of pendingOps()) {
+    if (op.type === 'saved') overlay.set(op.post, op.on);
+  }
+  return overlay;
+}
+
+// Выход из профиля: локальные копии подписок/отметок и флаг миграции сбрасываем,
+// чтобы следующий профиль не унаследовал чужой браузерный след. Очередь офлайн-
+// изменений не трогаем: она привязана к владельцу и уедет, когда он вернётся.
+export function clearBrowserState() {
+  for (const key of [LS.sub, LS.read, LS.migrated]) {
+    try {
+      localStorage.removeItem(key);
+    } catch (err) {
+      // Частное окно: и так ничего не хранится.
+    }
+  }
+}
+
 // --- the profile ---
 
 export async function loadAccountState({ migrate = false, legacy = null } = {}) {
   stateReady.set(false);
-  // The queue is not touched: what was gathered offline has to go out after the
-  // reload, not vanish with the page.
-  if (migrate && localStorage.getItem(LS.migrated) !== '1') {
+  // Очередь офлайн-изменений привязана к профилю: чужую (другой пользователь
+  // в этом браузере) выбрасываем, свою не трогаем — она уйдёт после загрузки.
+  const me = get(session) && get(session).username;
+  const owner = pendingOwner();
+  if (me && owner && owner !== me) {
+    setPendingOps([]);
     try {
-      const answer = await api.mergeState(legacy || { subs: [], reads: [] });
+      localStorage.removeItem(LS.pendingOwner);
+    } catch (err) {
+      // Частное окно: и так ничего не хранится.
+    }
+  } else if (me && !owner && pendingOps().length) {
+    bindPendingOwner(me);
+  }
+  if (migrate && localStorage.getItem(LS.migrated) !== '1') {
+    // Легаси-состояние старой браузерной версии читаем из её же ключей: subs
+    // и reads туда писались, но обратно никто не читал, и перенос уходил пустым.
+    const legacyData = legacy || { subs: readLocal(LS.sub, []), reads: readLocal(LS.read, []) };
+    const body = {
+      subs: Array.isArray(legacyData.subs) ? legacyData.subs : [],
+      reads: Array.isArray(legacyData.reads) ? legacyData.reads : [],
+    };
+    if (Array.isArray(legacyData.collections)) body.collections = legacyData.collections;
+    try {
+      const answer = await api.mergeState(body);
       applyState(answer);
     } catch (err) {
       // 409: у браузера больше отметок, чем разрешено на профиль. Слияние не
@@ -231,8 +363,10 @@ export async function loadAccountState({ migrate = false, legacy = null } = {}) 
     const answer = await api.state();
     applyState(answer);
   }
-  stateReady.set(true);
+  // Сначала накладываем офлайн-очередь, потом открываем ленту: иначе первый
+  // запрос уходил бы по серверному списку без ещё не отправленных изменений.
   replayPending();
+  stateReady.set(true);
   refreshCollections();
 }
 
@@ -248,10 +382,30 @@ export async function refreshCollections() {
 }
 
 export async function pullState() {
-  if (!get(stateReady) || document.hidden) return;
+  if (document.hidden) return false;
+  if (!get(stateReady)) {
+    // Восстановление после неудачной загрузки при входе: состояние ещё не
+    // готово, но сессия есть — пробуем прочитать его снова.
+    if (!get(session)) return false;
+    try {
+      const data = await api.state();
+      applyState(data);
+      replayPending();
+      stateReady.set(true);
+      return true;
+    } catch (err) {
+      expireSession(err);
+      return false;
+    }
+  }
   await stateQueue.catch(() => {});
+  const generation = stateGeneration;
   try {
-    const data = await api.state();
+    const data = await api.state(stateVersion || undefined);
+    if (data && data.unchanged) return false;
+    // За время полёта очередь успела применить операцию: снимок старше неё,
+    // класть его нельзя — следующая проверка (через 15 секунд) принесёт свежий.
+    if (generation !== stateGeneration) return false;
     const before = { subs: get(subs), reads: [...get(reads)] };
     applyState(data);
     replayPending();
@@ -265,6 +419,7 @@ export async function pullState() {
       before.reads.some((p) => !after.reads.includes(p));
     if (changed) return true;
   } catch (err) {
+    expireSession(err);
     // The feed that is already on the screen stays on the screen.
   }
   return false;
@@ -328,15 +483,24 @@ export async function loadAvatars(list) {
   }
 }
 
-// Картинка канала не открылась: ссылка протухла. Берём свежую у t.me, один раз на канал за сессию;
-// если ссылка пришла новая, картинка перерисуется сама (компоненты ключуют ошибку по адресу).
-export async function renewAvatar(channel) {
+const avatarAttempt = new Map();
+
+// Картинка канала не открылась: ссылка протухла. Берём свежую у t.me; успешная
+// замена помечается на сессию, а неудачная или та же ссылка — нет: канал можно
+// спросить снова позже (не чаще раза в минуту), иначе один сбой закрывал
+// тему до перезагрузки страницы.
+export async function renewAvatar(channel, brokenUrl = '') {
   if (!channel || avatarRenewed.has(channel)) return;
-  avatarRenewed.add(channel);
+  const now = Date.now();
+  if (now - (avatarAttempt.get(channel) || 0) < 60000) return;
+  avatarAttempt.set(channel, now);
   try {
     const data = await api.avatars([channel], true);
     const url = data && data.avatars && data.avatars[channel];
-    if (url) avatars.update((current) => new Map(current).set(channel, url));
+    if (url) {
+      avatars.update((current) => new Map(current).set(channel, url));
+      if (url !== brokenUrl) avatarRenewed.add(channel);
+    }
   } catch (err) {
     // The letter of the channel stays.
   }

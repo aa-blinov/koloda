@@ -44,6 +44,7 @@
     flushPending,
     loadAccountState,
     pullState,
+    stateReady,
   } from './lib/stores.js';
 
   // Главные экраны. Значение — раздел, а не экран: лента и сохранённое
@@ -105,7 +106,11 @@
   // на этот канал. Лента затем перечитывается по обновлённому списку.
   $: if (feedTab && !$subs.includes(feedTab)) feedTab = '';
   // Имя действующего фильтра ленты: коллекция или канал.
-  $: filterName = collectionFilter ? collectionFilter.name : feedTab;
+  $: filterName = collectionFilter
+    ? collectionFilter.name
+    : $titles[feedTab] || (feedTab.startsWith('private:') ? 'Приватный канал' : feedTab);
+  $: if ($stateReady) bootError = '';
+  $: document.title = screenTitle + ' — Колода';
 
   // Фильтр снимается целиком: и коллекция, и канал.
   function clearFilter() {
@@ -162,6 +167,8 @@
 
   function go(next, replace = false) {
     const target = { view: 'feed', feedMode: 'feed', channelName: '', ...next };
+    // Тот же адрес, что уже открыт: pushState-дубль делал первую «назад» мёртвой.
+    if (!replace && hashOf(target) === current) return;
     scrolls.set(screenKey, window.scrollY);
     if (replace) {
       history.replaceState({ koloda: true, depth }, '', hashOf(target));
@@ -273,7 +280,13 @@
     boot();
   }
 
+  let bootRunning = false;
+
   async function boot() {
+    // Повторный boot, пока первый ещё идёт (ссылка из письма в момент загрузки),
+    // не должен запускать вторую загрузку состояния параллельно.
+    if (bootRunning) return;
+    bootRunning = true;
     booting = true;
     bootError = '';
     try {
@@ -292,6 +305,7 @@
       bootError = 'Сервис не отвечает. Попробуй позже.';
     } finally {
       booting = false;
+      bootRunning = false;
     }
   }
 
@@ -340,9 +354,13 @@
   }
 
   function onKeydown(event) {
+    if (booting || !$session) return;
     if (typing(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.key === 'Escape') {
       if (lightbox) return;
+      // Диалог коллекций закрывает своя модалка кита: оболочка не должна
+      // одновременно уводить с подэкрана назад.
+      if (collection || collectionChannel) return;
       if (channelsOpen) {
         channelsOpen = false;
         return;
@@ -353,7 +371,7 @@
       }
       return;
     }
-    if (lightbox || channelsOpen) return;
+    if (lightbox || channelsOpen || collection || collectionChannel) return;
     const key = event.key.toLowerCase();
     if (key === '/') {
       const field = document.querySelector('#koloda-search input');
@@ -368,8 +386,7 @@
     }
     if (key === '?') {
       event.preventDefault();
-      openProfile();
-      tick().then(() => window.dispatchEvent(new CustomEvent('koloda:help')));
+      openHelp();
       return;
     }
     if (view !== 'feed') return;
@@ -379,15 +396,27 @@
     }
   }
 
+  let searchTimer = null;
+
+  function openHelp() {
+    openProfile();
+    tick().then(() => window.dispatchEvent(new CustomEvent('koloda:help')));
+  }
+
   function onSearchInput(event) {
     search = searchValue(event);
     queries[section] = search;
-    window.dispatchEvent(new CustomEvent('koloda:search', { detail: search }));
+    // Запросы — после паузы в печати: каждая буква иначе уходила на сервер.
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('koloda:search', { detail: search }));
+    }, 250);
   }
 
   // Очистка поля — из крестика, из Esc и из кнопки «Сбросить поиск» в ленте:
   // поле и лента всегда показывают один запрос.
   function clearSearch() {
+    if (searchTimer) clearTimeout(searchTimer);
     search = '';
     queries[section] = '';
     window.dispatchEvent(new CustomEvent('koloda:search', { detail: '' }));
@@ -406,6 +435,7 @@
   function toggleSearch() {
     searchOpen = !searchOpen;
     if (!searchOpen) {
+      if (searchTimer) clearTimeout(searchTimer);
       if (search) {
         search = '';
         queries[section] = '';
@@ -431,6 +461,15 @@
 {#if booting}
   <main class="boot">
     <p class="text-ink-soft text-sm">Загружаю ленту…</p>
+  </main>
+{:else if $session && bootError && !letterLink}
+  <!-- Вход прошёл, а состояние не загрузилось: раньше оболочка показывала
+       вечно пустую ленту без повтора. -->
+  <main class="boot">
+    <div class="boot-failed">
+      <p class="text-ink-soft text-sm">{bootError}</p>
+      <Button on:click={boot}>Попробовать снова</Button>
+    </div>
   </main>
 {:else if !$session || letterLink}
   <AuthScreen {bootError} signedIn={Boolean($session)} on:done={finishLetter} />
@@ -560,6 +599,9 @@
                     on:click={() => window.dispatchEvent(new Event('koloda:refresh'))}
                   >Обновить</Button>
                 </span>
+                <span class="desktop-refresh">
+                  <Button variant="text" size="sm" on:click={openHelp}>Клавиши</Button>
+                </span>
               </div>
             {/if}
           </div>
@@ -606,7 +648,6 @@
             on:clearSearch={clearSearch}
             on:openCatalog={() => pickSection('catalog')}
             on:openChannels={() => (channelsOpen = true)}
-            on:clearCollection={() => (collectionFilterId = null)}
             on:tab={(event) => {
               // Клик по имени канала в посте — это фильтр, второй клик снимает
               // его. Коллекция при этом снимается: два фильтра сразу не живут.
@@ -645,17 +686,20 @@
           class:anim-2={anim % 2 === 1}
           class:dir-back={direction === 'back'}
         >
+          {#key channelName}
           <ChannelView
             {channelName}
             {screenKey}
             initialTitle={channelTitle}
             on:ready={onReady}
+            on:openChannel={(event) => openChannel(event.detail)}
             on:lightbox={(event) => (lightbox = event.detail)}
             on:channelCollections={(event) => {
               collectionChannel = event.detail;
               collection = null;
             }}
           />
+          {/key}
         </div>
       </section>
     {:else if view === 'profile'}
@@ -746,6 +790,13 @@
     display: grid;
     place-items: center;
     min-height: 60vh;
+  }
+
+  .boot-failed {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--ui-space-base);
   }
 
   .bar {

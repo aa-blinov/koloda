@@ -28,15 +28,24 @@
   let fresh = false; // the addresses were asked for once already
   let failedAvatar = ''; // the address of the photo that did not open: the letter stands in until a new one comes
 
-  $: media = post.media || [];
+  // Медиа обновляем только при смене самого объекта поста: иначе перерисовка
+  // родителя (например, отметка прочитанного) возвращала протухшие адреса
+  // вместо уже полученных свежих.
+  let trackedPost = post;
+  $: if (post !== trackedPost) {
+    trackedPost = post;
+    media = post.media || [];
+    fresh = false;
+  }
   // Кастомные реакции (Premium) без символа не показываем: в старых записях кэша они ещё есть.
   $: reactions = (post.reactions || []).filter((r) => r.emoji);
 
-  const letter = (String(title || post.channel).trim()[0] || '?').toUpperCase();
+  $: letter = (String(title || post.channel).trim()[0] || '?').toUpperCase();
 
   function channelLabel() {
+    if (title) return title;
     if (post.channel.startsWith('private:-100')) return 'Приватный канал';
-    return title || post.channel;
+    return post.channel;
   }
 
   function openChannel() {
@@ -77,7 +86,12 @@
       const answer = await api.media(postKey(post));
       if (answer && answer.media) {
         media = answer.media;
-        post = { ...post, media: answer.media };
+        post = {
+          ...post,
+          media: answer.media,
+          preview: answer.preview ?? post.preview,
+          sticker: answer.sticker ?? post.sticker,
+        };
       }
     } catch (err) {
       // The frame stays broken: the link below it opens the post in Telegram.
@@ -112,8 +126,10 @@
         area.style.opacity = '0';
         document.body.appendChild(area);
         area.select();
-        document.execCommand('copy');
+        // execCommand возвращает false без исключения, когда копирование не сработало.
+        const copied = document.execCommand('copy');
         document.body.removeChild(area);
+        if (!copied) throw new Error('copy failed');
         toast('Ссылка скопирована');
       } catch (fallbackErr) {
         window.prompt('Ссылка на публикацию', url);
@@ -242,7 +258,7 @@
           <img src={avatar} alt="" loading="lazy" referrerpolicy="no-referrer"
                on:error={() => {
                  failedAvatar = avatar;
-                 renewAvatar(post.channel);
+                 renewAvatar(post.channel, avatar);
                }} />
         {:else}
           {letter}
@@ -304,6 +320,7 @@
               preload="none"
               playsinline
               src={item.u}
+              on:error={reload}
               poster={item.p || ''}
               style="--ar: {item.ar || '1/1'}"
             ></video>
@@ -327,7 +344,7 @@
   {/if}
 
   {#if post.sticker}
-    <img class="sticker" loading="lazy" src={post.sticker} alt="Стикер из публикации" />
+    <img class="sticker" loading="lazy" src={post.sticker} alt="Стикер из публикации" on:error={reload} />
   {/if}
 
   {#if post.doc}
@@ -343,7 +360,7 @@
   {#if post.preview}
     <a class="preview" href={post.preview.url} target="_blank" rel="noopener">
       {#if post.preview.image}
-        <img loading="lazy" src={post.preview.image} alt="" />
+        <img loading="lazy" src={post.preview.image} alt="" on:error={reload} />
       {/if}
       <span>
         {#if post.preview.site}<span class="pv-site">{post.preview.site}</span>{/if}

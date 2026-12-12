@@ -190,7 +190,10 @@ Confirmed by the code:
   JPEG, PNG, WebP, GIF and MP4, kept on disk in a cache of up to 500 MB and
   served with Range.
 - A post can be saved to the profile: public and private alike. The saved list
-  shows both, and only the posts of the profile that saved them.
+  shows both, and only the posts of the profile that saved them. A save made
+  offline waits in the same queue as the read marks and the subscriptions, and
+  the queue belongs to the profile that made the changes: another profile in
+  the same browser never inherits it.
 - The backup file `koloda-lenta.jsonl` holds the channels, the collections and the read
   marks. The data tab of the profile loads it back: the channels and the collections go
   into a profile without subscriptions, the read marks merge into any. A plain text list
@@ -201,8 +204,9 @@ Confirmed by the code:
   text of a post and the rows of the catalog.
 - The palette (Gruvbox by default) and the lightness (dark by default, or the
   one of the system) are kept in the profile and survive a reload. The font is
-  JetBrains Mono by default; the sans and the serif faces are Inter and Source
-  Serif 4 from the Monos kit.
+  Medeo Mono by default; the sans and pixel faces are Medeo Sans and Medeo
+  Pixel from the Monos kit. A profile saved with the old `serif` face (Source
+  Serif 4, removed in monos-ui 2.0) reads as pixel.
 - The answers above 1 KB are compressed with gzip; the images, the video and
   the fonts are not.
 - The request log is off by default.
@@ -248,9 +252,10 @@ The interface calls itself Колода.
 what failed instead of reassuring. An error is a sentence with a name in it,
 not an icon and not a colour.
 
-**Assets:** the Gruvbox palette of the Monos design system, JetBrains Mono served
-from the address of the service itself, and icons drawn as inline SVG in one
-stroke. No emoji, and no Unicode symbol in place of an icon.
+**Assets:** the Gruvbox palette of the Monos design system, the Medeo faces of
+the Monos kit served from the address of the service itself, and icons drawn
+as inline SVG in one stroke. No emoji, and no Unicode symbol in place of an
+icon.
 
 ## Evidence on Hand
 

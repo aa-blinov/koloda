@@ -77,7 +77,7 @@
   <div class="stage" on:touchstart|passive={onTouchStart} on:touchend|passive={onTouchEnd}>
     <!-- Пустое место вокруг кадра закрывает просмотр. Кнопка стоит под кадром и
          кнопками, поэтому клик по ним до неё не доходит. -->
-    <button type="button" class="backdrop" tabindex="-1" aria-hidden="true" on:click={close}></button>
+    <button type="button" class="backdrop" tabindex="-1" aria-label="Закрыть просмотр" on:click={close}></button>
 
     {#if frame}
       {#if frame.type === 'video'}

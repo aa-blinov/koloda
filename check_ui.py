@@ -225,8 +225,8 @@ if os.path.isdir(DIST):
     css_text = "\n".join(read(path) for path in built_css)
     if re.search(r"url\(\s*['\"]?https?:", css_text):
         fail("ШРИФТ: в собранном css есть внешний адрес, шрифт должен идти с нашего адреса")
-    if "JetBrains Mono" not in css_text:
-        fail("ШРИФТ: в собранном css нет шрифта кита JetBrains Mono")
+    if "Medeo Mono" not in css_text:
+        fail("ШРИФТ: в собранном css нет шрифта кита Medeo Mono")
     built_fonts = [n for _r, _d, names in os.walk(os.path.join(DIST, "assets")) for n in names if n.endswith(".woff2")]
     if not built_fonts:
         fail("ШРИФТ: в сборке нет woff2 кита")
@@ -250,7 +250,9 @@ if os.path.isdir(DIST):
             fail("СБОРКА: в собранной странице есть обычный скрипт")
         print("сборка на месте: %d файлов в assets" % len(assets))
 else:
-    print("сборки нет: ui/dist её соберёт npm run build")
+    # Без сборки проверки шрифтов и страницы молча пропускаются и дают ложное
+    # «всё в порядке»: отсутствие сборки — это провал проверки, а не пропуск.
+    fail("СБОРКА: нет ui/dist — сначала npm run build в ui/")
 
 # --- служебные скрипты должны быть хотя бы синтаксически целы ---
 # Они не входят в тесты, и опечатка в них всплыла бы только на стенде.

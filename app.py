@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS posts (
     PRIMARY KEY (channel, msg_id)
 );
 CREATE INDEX IF NOT EXISTS posts_ts ON posts (ts DESC);
+CREATE INDEX IF NOT EXISTS posts_channel_ts ON posts (channel, ts DESC, msg_id DESC);
 CREATE TABLE IF NOT EXISTS saved_posts (
     profile TEXT NOT NULL,
     channel TEXT NOT NULL,
@@ -81,7 +82,8 @@ CREATE TABLE IF NOT EXISTS backfill (
 CREATE TABLE IF NOT EXISTS cache (
     channel  TEXT PRIMARY KEY,
     title    TEXT,
-    fetched  INTEGER
+    fetched  INTEGER,
+    canonical TEXT
 );
 -- Фото каналов из og:image страницы t.me/s. Пустой url: фото у канала нет, второй раз его не ищем
 CREATE TABLE IF NOT EXISTS avatars (
@@ -95,7 +97,8 @@ CREATE TABLE IF NOT EXISTS profiles (
     code    TEXT PRIMARY KEY,
     created INTEGER,
     settings TEXT,
-    initialized INTEGER NOT NULL DEFAULT 0
+    initialized INTEGER NOT NULL DEFAULT 0,
+    state_version INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS user_subs (
     profile TEXT NOT NULL,
@@ -106,7 +109,8 @@ CREATE TABLE IF NOT EXISTS collections (
     id      INTEGER PRIMARY KEY AUTOINCREMENT,
     profile TEXT    NOT NULL,
     name    TEXT    NOT NULL,
-    created INTEGER NOT NULL
+    created INTEGER NOT NULL,
+    updated INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS collections_profile ON collections (profile);
 CREATE TABLE IF NOT EXISTS collection_channels (
@@ -216,24 +220,34 @@ UI_ASSET_TYPES = {".js": "application/javascript; charset=utf-8",
                    ".svg": "image/svg+xml",
                    ".png": "image/png",
                    ".ico": "image/x-icon",
-                   ".woff2": "font/woff2"}
+                   ".woff2": "font/woff2",
+                   ".woff": "font/woff"}
 
 
-def connect():
-    db = sqlite3.connect(DB)
-    # WAL: чтение ленты не ждёт фоновой записи кэша. Режим хранится в самом файле базы,
-    # поэтому переключится один раз. synchronous=NORMAL — пара к WAL: быстрее, и при
-    # сбое питания теряются последние транзакции, а сама база не портится.
-    db.execute("PRAGMA journal_mode=WAL")
-    db.execute("PRAGMA synchronous=NORMAL")
-    # Без этого SQLite ждёт блокировку записи 5 секунд и потом отдаёт
-    # "database is locked": фоновый писатель кэша держит её дольше. Таймаут
-    # ожидания блокировки отделён от таймаута соединения, поэтому задаётся явно.
-    db.execute("PRAGMA busy_timeout=15000")
+# Миграции и схему применяем один раз на файл базы за процесс: connect() зовётся
+# на каждый запрос и на каждую итерацию фоновых потоков, а SCHEMA с проверками
+# колонок и дедупликацией почты — тяжёлая работа на пустом месте. Замок заодно
+# закрывает гонку двух первых соединений на старой базе (duplicate column).
+_migrated = set()
+_migrate_lock = threading.Lock()
+
+
+def _db_key():
+    if DB == ":memory:":
+        return None
+    try:
+        return (os.path.abspath(DB), os.stat(DB).st_ino)
+    except OSError:
+        return (os.path.abspath(DB), None)
+
+
+def _migrate(db):
     db.executescript(SCHEMA)
     columns = {row[1] for row in db.execute("PRAGMA table_info(profiles)")}
     if "initialized" not in columns:
         db.execute("ALTER TABLE profiles ADD COLUMN initialized INTEGER NOT NULL DEFAULT 0")
+    if "state_version" not in columns:
+        db.execute("ALTER TABLE profiles ADD COLUMN state_version INTEGER NOT NULL DEFAULT 0")
     account_columns = {row[1] for row in db.execute("PRAGMA table_info(accounts)")}
     if "email" not in account_columns:
         db.execute("ALTER TABLE accounts ADD COLUMN email TEXT")
@@ -242,11 +256,28 @@ def connect():
     post_columns = {row[1] for row in db.execute("PRAGMA table_info(posts)")}
     if "media" not in post_columns:
         # image и video схлопывались в один кадр, из-за чего альбомы теряли всё,
-        # кроме первого медиа. Старые колонки остаются в таблице пустыми.
+        # кроме первого медиа. Старые колонки остаются в таблице пустыми, а их
+        # значения переносим в media: без переноса догруженная история навсегда
+        # оставалась бы без кадров.
         db.execute("ALTER TABLE posts ADD COLUMN media TEXT")
+        legacy = [c for c in ("image", "video") if c in post_columns]
+        if legacy:
+            kinds = {"image": "i", "video": "v"}
+            for row in db.execute("SELECT channel,msg_id,%s FROM posts" % ",".join(legacy)).fetchall():
+                media = [{"k": kinds[col], "u": url}
+                         for col, url in zip(legacy, row[2:]) if url]
+                if media:
+                    db.execute("UPDATE posts SET media=? WHERE channel=? AND msg_id=?",
+                               (json.dumps(media, ensure_ascii=False), row[0], row[1]))
     profile_columns = {row[1] for row in db.execute("PRAGMA table_info(profiles)")}
     if "settings" not in profile_columns:
         db.execute("ALTER TABLE profiles ADD COLUMN settings TEXT")
+    cache_columns = {row[1] for row in db.execute("PRAGMA table_info(cache)")}
+    if "canonical" not in cache_columns:
+        db.execute("ALTER TABLE cache ADD COLUMN canonical TEXT")
+    collection_columns = {row[1] for row in db.execute("PRAGMA table_info(collections)")}
+    if "updated" not in collection_columns:
+        db.execute("ALTER TABLE collections ADD COLUMN updated INTEGER NOT NULL DEFAULT 0")
     # Индекс по почте: без него два профиля с одной почтой получили бы
     # одинаковый ключ восстановления. Старые базы могли остаться с пустой почтой
     # или с дублями — тогда создание индекса падало, и сервис не поднимался вовсе.
@@ -261,6 +292,26 @@ def connect():
     db.execute("CREATE UNIQUE INDEX IF NOT EXISTS accounts_email ON accounts(email COLLATE NOCASE) "
                "WHERE email IS NOT NULL")
     db.commit()
+
+
+def connect():
+    db = sqlite3.connect(DB)
+    # WAL: чтение ленты не ждёт фоновой записи кэша. Режим хранится в самом файле базы,
+    # поэтому переключится один раз. synchronous=NORMAL — пара к WAL: быстрее, и при
+    # сбое питания теряются последние транзакции, а сама база не портится.
+    db.execute("PRAGMA journal_mode=WAL")
+    db.execute("PRAGMA synchronous=NORMAL")
+    # Без этого SQLite ждёт блокировку записи 5 секунд и потом отдаёт
+    # "database is locked": фоновый писатель кэша держит её дольше. Таймаут
+    # ожидания блокировки отделён от таймаута соединения, поэтому задаётся явно.
+    db.execute("PRAGMA busy_timeout=15000")
+    key = _db_key()
+    if key is None or key not in _migrated:
+        with _migrate_lock:
+            if key is None or key not in _migrated:
+                _migrate(db)
+                if key is not None:
+                    _migrated.add(key)
     return db
 
 
@@ -530,8 +581,9 @@ def fetch_channel(channel, before=None):
         chunk = html[start:nxt if nxt != -1 else len(html)]
 
         # data-post отдаёт канонический username, а страницу открыли по псевдониму
-        # (tonlive -> tlive). Кладём в базу под именем подписки, иначе выборка по
-        # нему не найдёт ни одного поста. В ссылке оставляем каноническое имя.
+        # (tonlive -> tlive). Пост кладём под каноническим именем: иначе алиас и
+        # каноническое имя держали одни посты дважды, с разными отметками.
+        # Запрос по алиасу разрешает карта cache.canonical.
         owner, _, msg_id = m.group(1).partition("/")
         if not DIGITS.fullmatch(msg_id):
             continue
@@ -582,7 +634,7 @@ def fetch_channel(channel, before=None):
         sticker_m = re.search(r'class="tgme_widget_message_sticker[ "][^>]*data-webp="([^"]+)"', chunk)
         sticker = sticker_m.group(1) if sticker_m else None
         posts.append({
-            "channel": channel,
+            "channel": owner if valid_channel(owner) else channel,
             "msg_id": int(msg_id),
             "url": f"https://t.me/{owner}/{msg_id}",
             "text": rich_text(txt.group(1)) if txt else unsupported_text(chunk, owner, msg_id),
@@ -675,7 +727,8 @@ def backfill_candidates(db):
         "SELECT DISTINCT s.channel FROM user_subs s "
         "LEFT JOIN backfill b ON b.channel = s.channel "
         "WHERE COALESCE(b.done, 0) = 0 AND COALESCE(b.retry_at, 0) <= ? "
-        "AND EXISTS (SELECT 1 FROM posts p WHERE p.channel = s.channel) "
+        "AND EXISTS (SELECT 1 FROM posts p WHERE p.channel = "
+        "COALESCE((SELECT canonical FROM cache c WHERE c.channel = s.channel), s.channel)) "
         "ORDER BY COALESCE(b.fetched, 0), s.channel", (now,)).fetchall()
     return public_channels([r[0] for r in rows])
 
@@ -692,7 +745,8 @@ def backfill_step(db):
     next_before, fetched, failures = row if row else (None, 0, 0)
     if next_before is None:
         next_before = db.execute("SELECT MIN(msg_id) FROM posts WHERE channel=?",
-                                 (channel,)).fetchone()[0]
+                                 (_canonical_channel(db, channel),)).fetchone()[0]
+    started = time.time()
     try:
         _, posts = fetch_channel(channel, before=next_before)
     except Exception:
@@ -701,7 +755,7 @@ def backfill_step(db):
         db.execute("INSERT OR REPLACE INTO backfill VALUES (?,?,?,0,?,?)",
                    (channel, next_before, fetched, failures, retry_at))
         return True
-    db.executemany(POST_INSERT, posts)
+    db.executemany(POST_INSERT, _preserve_fresh_media(db, channel, posts, started))
     older = [p["msg_id"] for p in posts if p["msg_id"] < next_before]
     fetched += len(older)
     done = not older or fetched >= BACKFILL_CAP
@@ -716,15 +770,83 @@ MEDIA_RECHECK = 600     # секунд: один пост в t.me чаще не 
 _media_checked = {}     # (канал, msg_id) -> когда последний раз ходили в t.me
 
 
+def _preserve_fresh_media(db, channel, posts, fetched_after):
+    """Снимок страницы не затирает media, которое освежили уже после начала fetch.
+
+    sweep и запрос за кадром пишут свежие ссылки в обход писателя кэша; без этой
+    защиты поздняя запись устаревшего снимка откатывала их обратно.
+    """
+    if fetched_after is None:
+        return posts
+    stale = [p for p in posts
+             if _media_checked.get((p["channel"], p["msg_id"]), 0) > fetched_after]
+    if not stale:
+        return posts
+    existing = {}
+    by_channel = {}
+    for post in stale:
+        by_channel.setdefault(post["channel"], []).append(post["msg_id"])
+    for chan, ids in by_channel.items():
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            marks = ",".join("?" * len(chunk))
+            for msg_id, media, preview, sticker in db.execute(
+                    "SELECT msg_id,media,preview,sticker FROM posts WHERE channel=? "
+                    "AND msg_id IN (%s)" % marks, [chan] + chunk):
+                existing[(chan, msg_id)] = (media, preview, sticker)
+    if not existing:
+        return posts
+    out = []
+    for post in posts:
+        row = existing.get((post["channel"], post["msg_id"]))
+        if row:
+            post = {**post, "media": row[0], "preview": row[1], "sticker": row[2]}
+        out.append(post)
+    return out
+
+
+def _delete_missing_posts(db, channel, fetched_ids):
+    """Постов из полностью пройденного диапазона id на странице больше нет.
+
+    Автор удалил публикацию в Telegram — в базе она иначе оставалась навсегда:
+    записи только дописывались. Удаляем только внутри диапазона, который
+    страница покрыла целиком, и зависимые строки (сохранённое, отметки).
+    """
+    if not fetched_ids:
+        return
+    seen = set(fetched_ids)
+    lo, hi = min(seen), max(seen)
+    existing = [r[0] for r in db.execute(
+        "SELECT msg_id FROM posts WHERE channel=? AND msg_id BETWEEN ? AND ?",
+        (channel, lo, hi))]
+    missing = [msg_id for msg_id in existing if msg_id not in seen]
+    for start in range(0, len(missing), 500):
+        chunk = missing[start:start + 500]
+        marks = ",".join("?" * len(chunk))
+        db.execute("DELETE FROM posts WHERE channel=? AND msg_id IN (%s)" % marks,
+                   [channel] + chunk)
+        db.execute("DELETE FROM saved_posts WHERE channel=? AND msg_id IN (%s)" % marks,
+                   [channel] + chunk)
+        db.execute("DELETE FROM user_reads WHERE post IN (%s)" % marks,
+                   ["%s/%d" % (channel, msg_id) for msg_id in chunk])
+    if missing:
+        for msg_id in missing:
+            _media_checked.pop((channel, msg_id), None)
+
+
 def store_media(db, channel, posts):
     """Свежие медиа и карточки ссылок всех постов страницы. Пишем только посты, которые уже
     в базе: новые приходят через синхронизацию. Страница стоит одного запроса, поэтому все её
     посты помечаем проверенными, и соседние протухшие кадры не идут в t.me повторно."""
     now = time.time()
     for p in posts:
-        _media_checked[(channel, p["msg_id"])] = now
-        db.execute("UPDATE posts SET media=?, preview=?, sticker=? WHERE channel=? AND msg_id=?",
-                   (p["media"], p["preview"], p["sticker"], channel, p["msg_id"]))
+        _media_checked[(p["channel"], p["msg_id"])] = now
+        # Страница свежая целиком: обновляем и текст со счётчиками, иначе
+        # отредактированный пост старше окна обновления жил бы как был.
+        db.execute("UPDATE posts SET media=?, preview=?, sticker=?, url=?, text=?, views=?, ts=?,"
+                   " reactions=?, doc=?, fwd=?, quote=? WHERE channel=? AND msg_id=?",
+                   (p["media"], p["preview"], p["sticker"], p["url"], p["text"], p["views"],
+                    p["ts"], p["reactions"], p["doc"], p["fwd"], p["quote"], p["channel"], p["msg_id"]))
     db.commit()
 
 
@@ -787,16 +909,23 @@ def media_sweep(db, channel):
     """Страницы канала от свежих к старым, пока не дойдём до окна. Ошибка t.me поднимается наверх."""
     cutoff = time.time() - MEDIA_WINDOW_DAYS * 86400
     before = None
+    seen = []
+    canonical = channel
     for _ in range(MEDIA_SWEEP_MAX_PAGES):
         _, posts = fetch_channel(channel, before=before)
         if not posts:
-            return
+            break
+        canonical = posts[0]["channel"]
         store_media(db, channel, posts)
+        seen.extend(p["msg_id"] for p in posts)
         oldest = min(posts, key=lambda p: p["msg_id"])
         if oldest["ts"] < cutoff:
-            return
+            break
         before = oldest["msg_id"]
         time.sleep(MEDIA_PAUSE)
+    # Пройденный диапазон покрыт целиком: отсутствующих в Telegram больше нет.
+    _delete_missing_posts(db, canonical, seen)
+    db.commit()
 
 
 def media_step(db):
@@ -855,10 +984,12 @@ def private_sync_step(db):
     """Обновляет один приватный канал из ленты, который давно не обновлялся.
     False, если делать нечего."""
     now = int(time.time())
+    # Без LIMIT: первые двадцать негодных (нет входа, пауза после ошибки) иначе
+    # навсегда закрывали доступ остальным — шаг пропускал их и возвращал False.
     due = db.execute(
         "SELECT t.profile, t.channel FROM tg_channels t JOIN user_subs s "
         "ON s.profile=t.profile AND s.channel=t.channel "
-        "WHERE COALESCE(t.updated,0) <= ? ORDER BY COALESCE(t.updated,0) LIMIT 20",
+        "WHERE COALESCE(t.updated,0) <= ? ORDER BY COALESCE(t.updated,0)",
         (now - PRIVATE_TTL,)).fetchall()
     for profile, channel in due:
         if _private_retry.get((profile, channel), 0) > now or not tg.linked(profile):
@@ -960,6 +1091,21 @@ def public_channels(channels):
     return [c for c in channels if valid_channel(c)]
 
 
+def _canonical_map(db, names):
+    """Запрошенное имя → каноническое из data-post (алиас t.me разрешается один раз при fetch)."""
+    names = list(names)
+    if not names:
+        return {}
+    marks = ",".join("?" * len(names))
+    rows = db.execute("SELECT channel,canonical FROM cache WHERE channel IN (%s)" % marks, names).fetchall()
+    known = {channel: canonical for channel, canonical in rows if canonical}
+    return {name: known.get(name, name) for name in names}
+
+
+def _canonical_channel(db, name):
+    return _canonical_map(db, [name]).get(name, name)
+
+
 def search_posts(db, q, channels, limit=120, before=None, hide_read=None):
     """Простой LIKE поверх SQLite — FTS5 тут оверинжиниринг."""
     sql = "SELECT " + ",".join(POST_FIELDS) + " FROM posts WHERE 1=1"
@@ -1015,12 +1161,14 @@ CHANNEL_FAILED = "не удалось загрузить канал"
 
 def _cache_writer():
     while True:
-        channel, title, posts = _writes.get()
+        job = _writes.get()
+        channel, title, posts = job[0], job[1], job[2]
+        fetched_after = job[3] if len(job) > 3 else None
         error = None
         try:
             db = connect()
             try:
-                store_channel_cache(db, channel, title, posts)
+                store_channel_cache(db, channel, title, posts, fetched_after=fetched_after)
                 db.commit()
             finally:
                 db.close()
@@ -1031,6 +1179,7 @@ def _cache_writer():
 
 
 def _fetch_job(channel):
+    started = time.time()
     try:
         title, posts = fetch_channel(channel)
     except ChannelError as exc:
@@ -1040,7 +1189,7 @@ def _fetch_job(channel):
         print("канал " + channel + ": " + type(exc).__name__, file=sys.stderr, flush=True)
         _finish(channel, CHANNEL_FAILED)
         return
-    _writes.put((channel, title, posts))
+    _writes.put((channel, title, posts, started))
 
 
 def _finish(channel, error):
@@ -1122,13 +1271,22 @@ def refresh_channels(db, channels):
     return failures_for(channels)
 
 
-def store_channel_cache(db, channel, title, posts):
+def store_channel_cache(db, channel, title, posts, fetched_after=None):
     db.executemany(
         POST_INSERT,
-        posts,
+        _preserve_fresh_media(db, channel, posts, fetched_after),
     )
-    db.execute("INSERT OR REPLACE INTO cache VALUES (?,?,?)",
-               (channel, title, int(time.time())))
+    # Посты лежат под каноническим именем из data-post: алиас и каноническое
+    # имя не держат одни посты дважды. Свежий снимок (первая страница):
+    # пропавших из его диапазона больше нет.
+    canonical = posts[0]["channel"] if posts else channel
+    _delete_missing_posts(db, canonical, [p["msg_id"] for p in posts])
+    now = int(time.time())
+    db.execute("INSERT OR REPLACE INTO cache (channel,title,fetched,canonical) VALUES (?,?,?,?)",
+               (channel, title, now, canonical))
+    if canonical != channel:
+        db.execute("INSERT OR REPLACE INTO cache (channel,title,fetched,canonical) VALUES (?,?,?,?)",
+                   (canonical, title, now, canonical))
 
 
 # Фото каналов. Берём og:image со страницы t.me/s, которую приложение и так открывает.
@@ -1167,8 +1325,9 @@ def channel_avatars(db, channels, fresh=()):
         marks = ",".join("?" * len(channels))
         known = {c: (u, f) for c, u, f in db.execute(
             f"SELECT channel, url, fetched FROM avatars WHERE channel IN ({marks})", channels)}
-    stale = [c for c in channels if c not in known or now - known[c][1] > AVATAR_TTL
-             or (c in fresh and now - known[c][1] > AVATAR_FRESH_COOLDOWN)][:AVATAR_FETCH_CAP]
+    stale_all = [c for c in channels if c not in known or now - known[c][1] > AVATAR_TTL
+                 or (c in fresh and now - known[c][1] > AVATAR_FRESH_COOLDOWN)]
+    stale = stale_all[:AVATAR_FETCH_CAP]
 
     def pull(channel):
         try:
@@ -1185,7 +1344,11 @@ def channel_avatars(db, channels, fresh=()):
             known[channel] = (url, stamp)
     db.commit()
     avatars = {c: known[c][0] for c in channels if c in known and known[c][0]}
-    checked = [c for c in channels if c in known]
+    # Подтверждены только свежие и только что сходившие за фото: протухший кэш
+    # за пределом разовой выборки проверенным не числится, иначе клиент
+    # прекращал спрашивать его до перезапуска страницы.
+    pulled = set(stale)
+    checked = [c for c in channels if c in known and (c not in stale_all or c in pulled)]
     return avatars, checked
 
 
@@ -1237,6 +1400,37 @@ def search_catalog(q="", category="", limit=CATALOG_PAGE, last_posts=None, offse
         })
 
     return out
+
+
+# Сортировки subs/fresh честные только по выборке больше одной страницы:
+# TGMania отдаёт страницы в своём порядке, и сортировка одной страницы
+# показывала «самых свежих» среди случайных сорока. Берём три страницы пулом.
+CATALOG_SORT_POOL_PAGES = 3
+
+
+def search_catalog_sorted(q="", category="", sort="subs", last_posts=None, offset=0):
+    """Страница каталога в порядке сортировки: (страница, есть ли дальше)."""
+    if sort not in ("subs", "fresh"):
+        found = search_catalog(q, category, limit=CATALOG_PAGE + 1,
+                               last_posts=last_posts, offset=offset)
+        return found[:CATALOG_PAGE], len(found) > CATALOG_PAGE
+    pool = []
+    seen = set()
+    for page in range(CATALOG_SORT_POOL_PAGES):
+        chunk = search_catalog(q, category, limit=50, last_posts=last_posts, offset=page * 50)
+        for channel in chunk:
+            if channel["username"] not in seen:
+                seen.add(channel["username"])
+                pool.append(channel)
+        if len(chunk) < 50:
+            break
+    if sort == "subs":
+        pool.sort(key=lambda c: (-(c.get("subs") or 0), c.get("username", "")))
+    else:
+        pool.sort(key=lambda c: (-(c.get("last_ts") or 0), -(c.get("subs") or 0), c.get("username", "")))
+    found = pool[offset:offset + CATALOG_PAGE]
+    has_more = offset + len(found) < len(pool) or len(pool) >= CATALOG_SORT_POOL_PAGES * 50
+    return found, has_more
 
 
 CATEGORY_TTL = 24 * 60 * 60  # секунд: список категорий пересобираем раз в сутки
@@ -1536,7 +1730,7 @@ def client_id(handler, db):
 # Раньше тема была парой «светлота», поэтому старое значение переезжает в светлоту.
 SETTINGS_ALLOWED = {"theme": ("gruvbox", "github", "dracula", "nord", "solarized", "catppuccin"),
                     "mode": ("dark", "light", "auto"),
-                    "font": ("sans", "serif", "mono")}
+                    "font": ("sans", "pixel", "mono")}
 DEFAULT_SETTINGS = {"theme": "gruvbox", "mode": "dark", "font": "mono"}
 LEGACY_THEMES = ("dark", "light", "auto")
 
@@ -1556,6 +1750,10 @@ def load_settings(db, cid):
     out = dict(DEFAULT_SETTINGS)
     for key, allowed in SETTINGS_ALLOWED.items():
         value = saved.get(key)
+        # monos-ui 2.0 убрал serif-лицо (Source Serif): сохранённый 'serif'
+        # переезжает в pixel, иначе настройка молча сбросилась бы в mono.
+        if key == "font" and value == "serif":
+            value = "pixel"
         if value in allowed:
             out[key] = value
     # Прежняя настройка была одной парой «тема-светлота»: её значение становится
@@ -1575,6 +1773,8 @@ def save_settings(db, cid, data):
         if key not in data:
             continue
         value = data[key]
+        if key == "font" and value == "serif":
+            value = "pixel"
         if value not in allowed:
             raise ValueError(f"неизвестное значение {key}={value!r}")
         clean[key] = value
@@ -1582,8 +1782,17 @@ def save_settings(db, cid, data):
                (cid, int(time.time())))
     db.execute("UPDATE profiles SET settings=? WHERE code=?",
                (J(clean), cid))
+    _bump_state_version(db, cid)
     db.commit()
     return clean
+
+
+def _bump_state_version(db, cid):
+    """Версия состояния растёт на каждой мутации: условный GET /api/state по ней
+    отвечает «без изменений» вместо полного списка отметок (до 20 000 строк)."""
+    db.execute("INSERT OR IGNORE INTO profiles (code,created) VALUES (?,?)",
+               (cid, int(time.time())))
+    db.execute("UPDATE profiles SET state_version=COALESCE(state_version,0)+1 WHERE code=?", (cid,))
 
 
 def load_state(db, cid):
@@ -1593,14 +1802,16 @@ def load_state(db, cid):
     # откатывает незавершённую транзакцию — ответ был 200, а клиента нет.
     subs = [r[0] for r in db.execute("SELECT channel FROM user_subs WHERE profile=?", (cid,))]
     reads = [r[0] for r in db.execute("SELECT post FROM user_reads WHERE profile=?", (cid,))]
-    initialized = bool(db.execute(
-        "SELECT initialized FROM profiles WHERE code=?", (cid,)
-    ).fetchone()[0])
+    row = db.execute(
+        "SELECT initialized,state_version FROM profiles WHERE code=?", (cid,)
+    ).fetchone()
+    initialized = bool(row[0])
+    version = row[1] or 0
     if not initialized and (subs or reads):
         db.execute("UPDATE profiles SET initialized=1 WHERE code=?", (cid,))
         initialized = True
     db.commit()
-    return {"subs": subs, "reads": reads, "initialized": initialized,
+    return {"subs": subs, "reads": reads, "initialized": initialized, "version": version,
             "settings": load_settings(db, cid)}
 
 
@@ -1613,14 +1824,23 @@ def string_list(data, key):
 
 def list_collections(db, cid):
     # по названию без учёта регистра: порядок одинаковый в интерфейсе и в API
-    rows = sorted(db.execute("SELECT id, name FROM collections WHERE profile=?", (cid,)).fetchall(),
+    rows = sorted(db.execute("SELECT id, name, updated FROM collections WHERE profile=?", (cid,)).fetchall(),
                   key=lambda row: row[1].casefold())
     channels = {}
     for collection, channel in db.execute(
             "SELECT cc.collection, cc.channel FROM collection_channels cc "
             "JOIN collections c ON c.id = cc.collection WHERE c.profile=? ORDER BY cc.channel", (cid,)):
         channels.setdefault(collection, []).append(channel)
-    return [{"id": cid_, "name": name, "channels": channels.get(cid_, [])} for cid_, name in rows]
+    return [{"id": cid_, "name": name, "channels": channels.get(cid_, []), "updated": updated or 0}
+            for cid_, name, updated in rows]
+
+
+class CollectionConflict(Exception):
+    """Коллекцию уже изменили в другом месте: в ответе отдаём её текущее состояние."""
+
+    def __init__(self, collection):
+        super().__init__("коллекцию уже изменили на другом устройстве")
+        self.collection = collection
 
 
 # Проверка имени и вставка идут под одним замком: два одновременных сохранения
@@ -1652,28 +1872,48 @@ def save_collection(db, cid, data):
             count = db.execute("SELECT COUNT(*) FROM collections WHERE profile=?", (cid,)).fetchone()[0]
             if count >= COLLECTIONS_CAP:
                 raise ValueError("коллекций не больше 50")
-            collection = db.execute("INSERT INTO collections (profile, name, created) VALUES (?,?,?)",
-                                    (cid, name, int(time.time()))).lastrowid
+            now = int(time.time())
+            collection = db.execute("INSERT INTO collections (profile, name, created, updated) VALUES (?,?,?,?)",
+                                    (cid, name, now, now)).lastrowid
         else:
             if not isinstance(collection, int) or isinstance(collection, bool):
                 raise KeyError(collection)
-            cur = db.execute("UPDATE collections SET name=? WHERE id=? AND profile=?", (name, collection, cid))
-            if not cur.rowcount:
+            row = db.execute("SELECT updated FROM collections WHERE id=? AND profile=?",
+                             (collection, cid)).fetchone()
+            if not row:
                 raise KeyError(collection)
+            current_updated = row[0] or 0
+            expected = data.get("updated")
+            if expected is not None and expected != current_updated:
+                # Состав на экране устарел: правка с другого устройства уже прошла,
+                # и молчаливая перезапись стёрла бы её (lost update).
+                current = next((c for c in list_collections(db, cid) if c["id"] == collection), None)
+                raise CollectionConflict(current)
+            new_updated = max(int(time.time()), current_updated + 1)
+            db.execute("UPDATE collections SET name=?, updated=? WHERE id=? AND profile=?",
+                       (name, new_updated, collection, cid))
         db.execute("DELETE FROM collection_channels WHERE collection=?", (collection,))
         db.executemany("INSERT INTO collection_channels VALUES (?,?)", [(collection, c) for c in channels])
         db.commit()
-    return next(c for c in list_collections(db, cid) if c["id"] == collection)
+    found = next((c for c in list_collections(db, cid) if c["id"] == collection), None)
+    if found is None:
+        # Коллекцию успели удалить между записью и чтением: честный KeyError,
+        # который маршрут превращает в 404, а не StopIteration в обрыв соединения.
+        raise KeyError(collection)
+    return found
 
 
 def delete_collection(db, cid, collection):
-    if not isinstance(collection, int) or isinstance(collection, bool):
-        raise KeyError(collection)
-    cur = db.execute("DELETE FROM collections WHERE id=? AND profile=?", (collection, cid))
-    if not cur.rowcount:
-        raise KeyError(collection)
-    db.execute("DELETE FROM collection_channels WHERE collection=?", (collection,))
-    db.commit()
+    # Тот же замок, что у сохранения: конкурентные save+delete иначе оставляли
+    # save на несуществующей коллекции.
+    with _collections_lock:
+        if not isinstance(collection, int) or isinstance(collection, bool):
+            raise KeyError(collection)
+        cur = db.execute("DELETE FROM collections WHERE id=? AND profile=?", (collection, cid))
+        if not cur.rowcount:
+            raise KeyError(collection)
+        db.execute("DELETE FROM collection_channels WHERE collection=?", (collection,))
+        db.commit()
 
 
 def prune_collections(db, cid):
@@ -1727,12 +1967,28 @@ def import_collections(db, cid, incoming, subs):
             db.rollback()
             raise ValueError("коллекций не больше %d" % COLLECTIONS_CAP)
         for name, channels in rows:
-            collection = db.execute("INSERT INTO collections (profile, name, created) VALUES (?,?,?)",
-                                    (cid, name, int(time.time()))).lastrowid
+            now = int(time.time())
+            collection = db.execute("INSERT INTO collections (profile, name, created, updated) VALUES (?,?,?,?)",
+                                    (cid, name, now, now)).lastrowid
             db.executemany("INSERT INTO collection_channels VALUES (?,?)",
                            [(collection, c) for c in channels])
 
 
+# Проверка предела и запись состояния — одна критическая секция: два таба или
+# устройства иначе оба проходили проверку разом и превышали лимит подписок или
+# отметок. Сервис одно-процессный, замка на процесс достаточно.
+_state_lock = threading.RLock()
+
+
+def _state_locked(fn):
+    def wrapper(*args, **kwargs):
+        with _state_lock:
+            return fn(*args, **kwargs)
+    wrapper.__name__ = fn.__name__
+    return wrapper
+
+
+@_state_locked
 def save_state(db, cid, data):
     # Приватные каналы тоже подписки: без них полная замена состояния стирала
     # бы подписку на приватный канал, а её больше негде восстановить.
@@ -1746,9 +2002,11 @@ def save_state(db, cid, data):
     prune_collections(db, cid)
     db.executemany("INSERT OR IGNORE INTO user_reads VALUES (?,?)", [(cid, r) for r in reads])
     db.execute("UPDATE profiles SET initialized=1 WHERE code=?", (cid,))
+    _bump_state_version(db, cid)
     db.commit()
 
 
+@_state_locked
 def merge_state(db, cid, data):
     """Однократно соединяет локальное состояние с уже существующим профилем.
     Подписки из слияния берутся только у пустого профиля (ни одной подписки): иначе устаревшая
@@ -1775,6 +2033,7 @@ def merge_state(db, cid, data):
         db.rollback()
         raise ValueError(READS_FULL)
     db.execute("UPDATE profiles SET initialized=1 WHERE code=?", (cid,))
+    _bump_state_version(db, cid)
     db.commit()
     return load_state(db, cid)
 
@@ -1788,6 +2047,7 @@ def valid_post_key(value):
     return bool(sep and valid_feed_channel(channel) and DIGITS.fullmatch(msg_id) and len(msg_id) <= 20)
 
 
+@_state_locked
 def update_subscription(db, cid, channel, subscribed):
     db.execute("INSERT OR IGNORE INTO profiles (code,created) VALUES (?,?)",
                (cid, int(time.time())))
@@ -1802,8 +2062,13 @@ def update_subscription(db, cid, channel, subscribed):
         db.execute("DELETE FROM user_subs WHERE profile=? AND channel=?", (cid, channel))
         prune_collections(db, cid)
     db.execute("UPDATE profiles SET initialized=1 WHERE code=?", (cid,))
+    _bump_state_version(db, cid)
     db.commit()
-    return load_state(db, cid)
+    # Дельта вместо полного состояния: список подписок невелик, а отметки при
+    # каждой подписке отдавать незачем (их до 20 000).
+    subs = [r[0] for r in db.execute("SELECT channel FROM user_subs WHERE profile=?", (cid,))]
+    version = db.execute("SELECT state_version FROM profiles WHERE code=?", (cid,)).fetchone()[0] or 0
+    return {"ok": True, "subs": subs, "version": version}
 
 
 # Отметок прочтения на профиль больше не копим: тот же предел у полной замены состояния.
@@ -1811,6 +2076,7 @@ READS_CAP = 20000
 READS_FULL = "Отметок больше 20 000. Сними отметки у старых постов, чтобы отметить новые."
 
 
+@_state_locked
 def mark_posts_read(db, cid, post_keys, unread=False):
     """Отметки прочтения можно и снять: пост, который человек перечитал,
     снова попадает в «Непрочитанные». Новые отметки сверх READS_CAP не принимаются."""
@@ -1831,8 +2097,11 @@ def mark_posts_read(db, cid, post_keys, unread=False):
         db.executemany("INSERT OR IGNORE INTO user_reads VALUES (?,?)",
                        [(cid, key) for key in valid])
     db.execute("UPDATE profiles SET initialized=1 WHERE code=?", (cid,))
+    _bump_state_version(db, cid)
     db.commit()
-    return load_state(db, cid)
+    # Дельта вместо полного списка отметок: клиент применяет только её.
+    version = db.execute("SELECT state_version FROM profiles WHERE code=?", (cid,)).fetchone()[0] or 0
+    return {"ok": True, "applied": valid, "unread": bool(unread), "version": version}
 
 
 class Server(ThreadingHTTPServer):
@@ -1877,6 +2146,7 @@ class Handler(BaseHTTPRequestHandler):
     def parse_request(self):
         # признак «тело прочитано» относится к одному запросу: на соединении их много
         self._body_read = False
+        self._sent = False
         return super().parse_request()
 
     def send_error(self, code, message=None, explain=None):
@@ -1914,9 +2184,14 @@ class Handler(BaseHTTPRequestHandler):
         # лимита), останется в сокете: соединение закрываем, иначе следующий запрос
         # читался бы с середины.
         if self.close_connection or (not self._body_read and self._body_size() is None):
+            # Заголовок Connection: close без close_connection соединение не закрывает:
+            # BaseHTTPRequestHandler держит HTTP/1.1 открытым, и остаток тела
+            # прочитался бы началом следующего запроса.
+            self.close_connection = True
             self.send_header("Connection", "close")
         for name, value in headers or []:
             self.send_header(name, value)
+        self._sent = True
         self.end_headers()
         # У HEAD тела нет: клиент ждёт только заголовки, а байты в ответе на HEAD
         # ломают протокол и сбивают следующий запрос по тому же соединению.
@@ -2305,6 +2580,9 @@ class Handler(BaseHTTPRequestHandler):
                                   [("Set-Cookie", expired)])
 
             if path == "/api/history":
+                if self.command not in ("GET", "HEAD"):
+                    return self._send(405, json.dumps({"error": "метод не поддерживается"}, ensure_ascii=False),
+                                      "application/json; charset=utf-8")
                 # Состояние догрузки истории по каналам профиля: для списка в профиле и строк в ленте
                 cid = client_id(self, db)
                 if not cid:
@@ -2415,6 +2693,9 @@ class Handler(BaseHTTPRequestHandler):
                                   "application/json; charset=utf-8")
 
             if path == "/api/feed":
+                if self.command not in ("GET", "HEAD"):
+                    return self._send(405, json.dumps({"error": "метод не поддерживается"}, ensure_ascii=False),
+                                      "application/json; charset=utf-8")
                 # Лента ходит в t.me, поэтому без входа в профиль не отвечает, как превью и каталог
                 unread_profile = client_id(self, db)
                 if not unread_profile:
@@ -2470,7 +2751,10 @@ class Handler(BaseHTTPRequestHandler):
                 # только когда запрос пришёл от профиля со своим входом в Telegram;
                 # иначе ключ private:-100… в подписках просто ничего не вернёт.
                 want_private = [c for c in chans if private_channel(c)]
-                public = public_channels(chans)
+                # Посты лежат под каноническими именами: алиас разрешаем по карте
+                # кэша (обновление выше её уже заполнило), дубли схлопываем.
+                canonical_map = _canonical_map(db, public_chans)
+                public = list(dict.fromkeys(canonical_map[c] for c in public_chans))
                 # search_posts на пустом списке каналов отдаёт весь кэш — так он
                 # был написан для выгрузки. В ленте это значило бы, что подписчик
                 # одних лишь приватных каналов увидит все публичные подряд.
@@ -2508,7 +2792,7 @@ class Handler(BaseHTTPRequestHandler):
                 # заголовки нужны и запрошенным каналам, и всем подпискам профиля:
                 # по ним подписаны вкладки в шапке, а при выборе одного канала
                 # остальные остались бы без названия
-                wanted = set(chans)
+                wanted = set(chans) | set(canonical_map.values())
                 if unread_profile:
                     wanted |= {r[0] for r in db.execute(
                         "SELECT channel FROM user_subs WHERE profile=?", (unread_profile,))}
@@ -2683,6 +2967,9 @@ class Handler(BaseHTTPRequestHandler):
                                   "application/json; charset=utf-8")
 
             if path == "/api/tg/media":
+                if self.command not in ("GET", "HEAD"):
+                    return self._send(405, json.dumps({"error": "метод не поддерживается"}, ensure_ascii=False),
+                                      "application/json; charset=utf-8")
                 # Картинка или видео из приватного поста. Файл тянется через Telegram от
                 # имени профиля, поэтому отдаётся только подписчику этого канала.
                 cid = client_id(self, db)
@@ -2729,8 +3016,12 @@ class Handler(BaseHTTPRequestHandler):
                 if not cid:
                     return self._send(401, json.dumps({"error": "нужно войти в профиль"}, ensure_ascii=False),
                                       "application/json")
+                # Только каналы из ленты, как у фонового обновления: остальные
+                # тянуть незачем. Коммит по каналу: каждый fetch идёт до минут,
+                # и одна транзакция на всё это время держала замок записи.
                 wanted = [r[0] for r in db.execute(
-                    "SELECT channel FROM tg_channels WHERE profile=?", (cid,))]
+                    "SELECT t.channel FROM tg_channels t JOIN user_subs s "
+                    "ON s.profile=t.profile AND s.channel=t.channel WHERE t.profile=?", (cid,))]
                 errors, total = [], 0
                 for channel in wanted:
                     try:
@@ -2741,8 +3032,8 @@ class Handler(BaseHTTPRequestHandler):
                     store_private_rows(db, cid, channel, rows)
                     db.execute("UPDATE tg_channels SET updated=? WHERE profile=? AND channel=?",
                                (int(time.time()), cid, channel))
+                    db.commit()
                     total += len(rows)
-                db.commit()
                 return self._send(200, json.dumps({"saved": total, "errors": errors}, ensure_ascii=False),
                                   "application/json; charset=utf-8")
 
@@ -2802,7 +3093,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(401, json.dumps({"error": "нужно войти в профиль"}, ensure_ascii=False),
                                       "application/json; charset=utf-8")
                 if self.command == "GET":
-                    return self._send(200, json.dumps(load_state(db, cid), ensure_ascii=False),
+                    state = load_state(db, cid)
+                    seen = self._query("v")
+                    if seen and DIGITS.fullmatch(seen) and int(seen) == state["version"]:
+                        return self._send(200, json.dumps(
+                            {"unchanged": True, "version": state["version"]}, ensure_ascii=False),
+                            "application/json; charset=utf-8")
+                    return self._send(200, json.dumps(state, ensure_ascii=False),
                                       "application/json; charset=utf-8")
                 if self.command == "PUT":
                     data = self._read_json()
@@ -2912,6 +3209,10 @@ class Handler(BaseHTTPRequestHandler):
                     else:
                         delete_collection(db, cid, data.get("id"))
                         body = {"ok": True}
+                except CollectionConflict as exc:
+                    return self._send(409, json.dumps(
+                        {"error": str(exc), "collection": exc.collection}, ensure_ascii=False),
+                        "application/json; charset=utf-8")
                 except KeyError:
                     return self._send(404, json.dumps({"error": "коллекции нет"}, ensure_ascii=False),
                                       "application/json; charset=utf-8")
@@ -2944,6 +3245,9 @@ class Handler(BaseHTTPRequestHandler):
                                   "application/json; charset=utf-8")
 
             if path == "/api/catalog":
+                if self.command not in ("GET", "HEAD"):
+                    return self._send(405, json.dumps({"error": "метод не поддерживается"}, ensure_ascii=False),
+                                      "application/json; charset=utf-8")
                 if not client_id(self, db):
                     return self._send(401, json.dumps({"error": "нужно войти в профиль"}, ensure_ascii=False),
                                       "application/json; charset=utf-8")
@@ -2954,10 +3258,14 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     q = self._query("q")
                     cat = self._query("category", "all")
-                    found = search_catalog(q, cat, last_posts=last_post_times(db), offset=int(offset))
-                    # полная страница означает, что дальше могут быть ещё каналы
+                    sort = self._query("sort", "subs")
+                    if sort not in ("subs", "fresh", "name"):
+                        return self._send(400, json.dumps({"error": "неверная сортировка каталога"}, ensure_ascii=False),
+                                          "application/json; charset=utf-8")
+                    found, has_more = search_catalog_sorted(
+                        q, cat, sort, last_posts=last_post_times(db), offset=int(offset))
                     return self._send(200, json.dumps(
-                        {"channels": found, "has_more": len(found) >= CATALOG_PAGE},
+                        {"channels": found, "has_more": has_more},
                         ensure_ascii=False),
                         "application/json; charset=utf-8")
                 except Exception:
@@ -2967,6 +3275,9 @@ class Handler(BaseHTTPRequestHandler):
                                       "application/json")
 
             if path == "/api/preview":
+                if self.command not in ("GET", "HEAD"):
+                    return self._send(405, json.dumps({"error": "метод не поддерживается"}, ensure_ascii=False),
+                                      "application/json; charset=utf-8")
                 # Без профиля этот маршрут превращал сервис в чужим прокси
                 # в t.me: посторонний мог заставить обходить Telegram для
                 # любого имени канала и подставиться под блокировку адреса.
@@ -2987,7 +3298,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(400, json.dumps({"error": "неверная позиция списка"}, ensure_ascii=False),
                                       "application/json; charset=utf-8")
                 errors = [] if paging else refresh_channels(db, [channel])
-                where, args = "channel=?", [channel]
+                where, args = "channel=?", [_canonical_channel(db, channel)]
                 if before:
                     where += " AND (ts < ? OR (ts = ? AND msg_id < ?))"
                     args += [before[0], before[0], before[1]]
@@ -3017,6 +3328,12 @@ class Handler(BaseHTTPRequestHandler):
                                 post[key] = json.loads(post[key])
                             except ValueError:
                                 post[key] = None
+                # Флажок «сохранено», как в ленте: без него страница канала не могла
+                # ни показать, ни снять сохранение.
+                saved_keys = {(r[0], r[1]) for r in db.execute(
+                    "SELECT channel,msg_id FROM saved_posts WHERE profile=?", (cid,))}
+                for post in posts:
+                    post["saved"] = (post["channel"], post["msg_id"]) in saved_keys
                 hist = db.execute("SELECT fetched, done FROM backfill WHERE channel=?", (channel,)).fetchone()
                 title = db.execute("SELECT title FROM cache WHERE channel=?", (channel,)).fetchone()
                 return self._send(200, json.dumps({"channel": channel,
@@ -3029,6 +3346,9 @@ class Handler(BaseHTTPRequestHandler):
                                   "application/json; charset=utf-8")
 
             if path == "/api/avatars":
+                if self.command not in ("GET", "HEAD"):
+                    return self._send(405, json.dumps({"error": "метод не поддерживается"}, ensure_ascii=False),
+                                      "application/json; charset=utf-8")
                 if not client_id(self, db):
                     return self._send(401, json.dumps({"error": "нужно войти в профиль"}, ensure_ascii=False),
                                       "application/json; charset=utf-8")
@@ -3042,6 +3362,9 @@ class Handler(BaseHTTPRequestHandler):
                                   "application/json; charset=utf-8")
 
             if path == "/api/categories":
+                if self.command not in ("GET", "HEAD"):
+                    return self._send(405, json.dumps({"error": "метод не поддерживается"}, ensure_ascii=False),
+                                      "application/json; charset=utf-8")
                 if not client_id(self, db):
                     return self._send(401, json.dumps({"error": "нужно войти в профиль"}, ensure_ascii=False),
                                       "application/json; charset=utf-8")
@@ -3053,6 +3376,9 @@ class Handler(BaseHTTPRequestHandler):
                                       "application/json")
 
             if path == "/api/media":
+                if self.command not in ("GET", "HEAD"):
+                    return self._send(405, json.dumps({"error": "метод не поддерживается"}, ensure_ascii=False),
+                                      "application/json; charset=utf-8")
                 # Свежие ссылки на кадры поста, когда старые не открываются. Ходит в t.me,
                 # поэтому только для подписчика канала: иначе сайт снова станет чужим обходом.
                 channel, _, msg = (self._query("post") or "").partition("/")
@@ -3068,8 +3394,10 @@ class Handler(BaseHTTPRequestHandler):
                 if not profile:
                     return self._send(401, json.dumps({"error": "нужно войти в профиль"}, ensure_ascii=False),
                                       "application/json; charset=utf-8")
-                if not db.execute("SELECT 1 FROM user_subs WHERE profile=? AND channel=?",
-                                  (profile, channel)).fetchone():
+                # Подписка может быть на алиас, а пост лежит под каноническим именем.
+                subscribed = {r[0] for r in db.execute(
+                    "SELECT channel FROM user_subs WHERE profile=?", (profile,))}
+                if channel not in subscribed and channel not in _canonical_map(db, subscribed).values():
                     return self._send(404, json.dumps({"error": "канала нет в подписках"}, ensure_ascii=False),
                                       "application/json; charset=utf-8")
                 try:
@@ -3083,6 +3411,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(fresh, ensure_ascii=False),
                                   "application/json; charset=utf-8")
             if path == "/api/check":
+                if self.command not in ("GET", "HEAD"):
+                    return self._send(405, json.dumps({"error": "метод не поддерживается"}, ensure_ascii=False),
+                                      "application/json; charset=utf-8")
                 # Проверка канала для каталога: 200 если живой.
                 c = self._query("c")
                 if not valid_channel(c):
@@ -3093,10 +3424,35 @@ class Handler(BaseHTTPRequestHandler):
                 if not client_id(self, db):
                     return self._send(401, json.dumps({"error": "нужно войти в профиль"}, ensure_ascii=False),
                                       "application/json; charset=utf-8")
+                # Антифlood, как у ленты: свежий кэш отдаём без похода в t.me, а
+                # живую проверку ставим в общую очередь. Без этого любой профиль
+                # крутил бы маршрут по разным именам и заставлял общий адрес
+                # ходить в t.me без паузы.
+                cached = db.execute("SELECT title,fetched FROM cache WHERE channel=?", (c,)).fetchone()
+                if cached and int(time.time()) - (cached[1] or 0) < MANUAL_REFRESH_MIN_AGE:
+                    with _jobs_lock:
+                        _failed.pop(c, None)
+                    count = db.execute("SELECT COUNT(*) FROM posts WHERE channel=?", (c,)).fetchone()[0]
+                    latest = db.execute("SELECT text FROM posts WHERE channel=? "
+                                        "ORDER BY ts DESC,msg_id DESC LIMIT 1", (c,)).fetchone()
+                    return self._send(200, json.dumps({
+                        "channel": c, "title": cached[0] or c, "count": count,
+                        "url": f"https://t.me/{c}",
+                        "preview": ((latest[0] or "")[:100] if latest else ""),
+                    }), "application/json; charset=utf-8")
+                with _jobs_lock:
+                    failure = _failed.get(c)
+                if failure and time.time() < failure.get("retry_at", 0):
+                    return self._send(502, json.dumps({"error": failure["message"]}, ensure_ascii=False),
+                                      "application/json; charset=utf-8")
+                _ondemand_slot()
+                started = time.time()
                 try:
                     title, posts = fetch_channel(c)
-                    store_channel_cache(db, c, title, posts)
+                    store_channel_cache(db, c, title, posts, fetched_after=started)
                     db.commit()
+                    with _jobs_lock:
+                        _failed.pop(c, None)
                 except ChannelError as exc:
                     # Наши собственные сообщения: «канал не найден», «t.me попросил ждать».
                     return self._send(404, json.dumps({"error": str(exc)}, ensure_ascii=False),
@@ -3112,6 +3468,17 @@ class Handler(BaseHTTPRequestHandler):
                 }), "application/json; charset=utf-8")
 
             return self._send(404, "not found", "text/plain; charset=utf-8")
+        except Exception as exc:
+            # Маршрут без except отдавал обрыв соединения вместо статуса:
+            # клиент не мог отличить ошибку базы от упавшей сети.
+            print("ошибка маршрута: " + type(exc).__name__, file=sys.stderr, flush=True)
+            if not getattr(self, "_sent", False):
+                try:
+                    self._drain_body()
+                    self._send(500, json.dumps({"error": "внутренняя ошибка"}, ensure_ascii=False),
+                               "application/json; charset=utf-8")
+                except Exception:
+                    pass
         finally:
             db.close()
 

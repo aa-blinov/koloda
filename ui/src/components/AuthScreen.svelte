@@ -252,7 +252,7 @@
           type="email"
           label="Почта"
           bind:value={email}
-          placeholder="you@example.com"
+          placeholder="например, you@example.com"
           autocomplete="email"
           size="lg"
         />
@@ -264,7 +264,7 @@
           label="Имя профиля"
           bind:value={username}
           autocomplete="username"
-          placeholder="имя"
+          placeholder="например, читатель7"
           size="lg"
         />
       {/if}
@@ -276,6 +276,7 @@
           label={mode === 'reset' ? 'Новый пароль' : 'Пароль'}
           bind:value={password}
           autocomplete={mode === 'login' ? 'current-password' : 'new-password'}
+          placeholder={mode === 'login' ? 'твой пароль' : 'минимум 8 символов'}
           size="lg"
         />
       {/if}
@@ -287,6 +288,7 @@
           label="Повтори пароль"
           bind:value={confirm}
           autocomplete="new-password"
+          placeholder="тот же пароль"
           size="lg"
         />
       {/if}
@@ -413,6 +415,7 @@
 
   .auth-modes {
     display: flex;
+    justify-content: center;
     gap: var(--ui-space-base);
     margin-bottom: var(--ui-space-comfortable);
   }
@@ -424,6 +427,44 @@
     white-space: normal;
   }
 
+  /* Переключатель входа — пилюля: контейнер второй поверхности, выбранный
+     сегмент залит ink с текстом фона (та же пара, что у основного действия
+     кита). Равные половины даёт full у контрола. */
+  .auth-modes :global([role='group']) {
+    width: 100%;
+    min-height: 44px;
+    padding: var(--ui-space-hair);
+    border: 1px solid var(--ui-line);
+    border-radius: 999px;
+    background: var(--ui-surface-2);
+  }
+
+  .auth-modes :global(button) {
+    border-radius: 999px;
+    color: var(--ui-ink-soft);
+    font-size: 11px;
+    letter-spacing: 0.05em;
+  }
+
+  .auth-modes :global(button:not([aria-pressed='true']):hover) {
+    color: var(--ui-ink);
+  }
+
+  .auth-modes :global(button[aria-pressed='true']) {
+    color: var(--ui-bg);
+  }
+
+  .auth-modes :global(button[aria-pressed='true'] > span[aria-hidden='true']) {
+    background: var(--ui-ink);
+    box-shadow: none;
+    border-radius: 999px;
+  }
+
+  .auth-modes :global(button:focus-visible) {
+    outline: 2px solid var(--ui-focus);
+    outline-offset: 2px;
+  }
+
   form {
     display: flex;
     flex-direction: column;
@@ -433,6 +474,12 @@
   .auth-help {
     color: var(--ui-ink-faint);
     font-size: 12.5px;
+  }
+
+  /* Плейсхолдер кита бледный до нечитаемости: поднимаем до ink-soft. */
+  .auth-screen :global(input::placeholder) {
+    color: var(--ui-ink-soft);
+    opacity: 1;
   }
 
   .auth-text {

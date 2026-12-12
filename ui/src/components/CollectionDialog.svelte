@@ -8,6 +8,7 @@
    * channels, and it saves at once.
    */
   import { createEventDispatcher } from 'svelte';
+  import { get } from 'svelte/store';
   import { Button, Modal, Notice, TextField } from '@monos/ui';
 
   import Icon from './Icon.svelte';
@@ -29,10 +30,14 @@
   // Поля наполняются один раз — при открытии. Пока окно открыто, их нельзя
   // трогать: сброс имени на каждый ввод стирал бы то, что человек напечатал.
   let wasOpen = false;
+  // Версия коллекции на момент открытия: сохранение с чужой версией сервер
+  // отклонит 409, чтобы правка с другого устройства не стёрлась молча.
+  let baseUpdated = 0;
   $: if (open && !wasOpen) {
     wasOpen = true;
     name = collection ? collection.name : '';
     picked = collection ? [...(collection.channels || [])] : [];
+    baseUpdated = collection && typeof collection.updated === 'number' ? collection.updated : 0;
     problem = '';
   } else if (!open) {
     wasOpen = false;
@@ -49,23 +54,39 @@
   }
 
   // Галочка коллекции сохраняется сразу: человек не ждёт кнопки «Сохранить»
-  // после каждой галочки.
-  async function toggleInCollection(coll, checked) {
-    if (busy) return;
-    busy = true;
-    problem = '';
-    try {
-      const channels = checked
-        ? [...new Set([...(coll.channels || []), channel])]
-        : (coll.channels || []).filter((c) => c !== channel);
-      const answer = await api.saveCollection({ id: coll.id, name: coll.name, channels });
-      const saved = answer.collection || answer;
-      collections.update((list) => list.map((c) => (c.id === saved.id ? saved : c)));
-    } catch (err) {
-      problem = err && err.message ? err.message : 'Не удалось сохранить коллекцию.';
-    } finally {
-      busy = false;
-    }
+  // после каждой галочки. Сохранения идут цепочкой: быстрый второй клик не
+  // теряется, а ждёт первое и читает актуальный состав из стора.
+  let chain = Promise.resolve();
+
+  function toggleInCollection(coll, checked) {
+    const id = coll.id;
+    const channelName = channel;
+    chain = chain.catch(() => {}).then(async () => {
+      busy = true;
+      problem = '';
+      try {
+        const current = get(collections).find((c) => String(c.id) === String(id));
+        if (!current) return;
+        const channels = checked
+          ? [...new Set([...(current.channels || []), channelName])]
+          : (current.channels || []).filter((c) => c !== channelName);
+        const answer = await api.saveCollection({
+          id: current.id, name: current.name, channels, updated: current.updated || 0,
+        });
+        const saved = answer.collection || answer;
+        collections.update((list) => list.map((c) => (c.id === saved.id ? saved : c)));
+      } catch (err) {
+        if (err && err.status === 409) {
+          await refreshCollections();
+          problem = 'Коллекцию уже изменили на другом устройстве. Отметь галочки заново.';
+        } else {
+          problem = err && err.message ? err.message : 'Не удалось сохранить коллекцию.';
+        }
+      } finally {
+        busy = false;
+      }
+    });
+    return chain;
   }
 
   async function save() {
@@ -74,18 +95,29 @@
     problem = '';
     try {
       const body = { name: name.trim(), channels: picked };
-      if (collection && collection.id) body.id = collection.id;
-      const answer = await api.saveCollection(body);
-      const saved = answer.collection || answer;
-      collections.update((list) => {
-        const rest = list.filter((c) => c.id !== saved.id);
-        return [...rest, saved];
-      });
+      if (collection && collection.id) {
+        body.id = collection.id;
+        body.updated = baseUpdated;
+      }
+      await api.saveCollection(body);
+      // Порядок списка задаёт сервер (по названию): перечитываем, чтобы только
+      // что отредактированная коллекция не прыгала в конец до следующего открытия.
+      await refreshCollections();
       dispatch('close');
     } catch (err) {
-      problem = err && err.message ? err.message : 'Не удалось сохранить коллекцию.';
-      // Коллекцию уже удалили в другом месте: список обновляем, и её строка уходит.
-      if (err && err.status === 404) refreshCollections();
+      if (err && err.status === 409 && err.data && err.data.collection) {
+        // Состав на экране устарел: подхватываем серверную версию и её версию,
+        // чтобы следующее сохранение ушло уже от неё, а не затирало чужую правку.
+        baseUpdated = err.data.collection.updated || 0;
+        picked = [...(err.data.collection.channels || [])];
+        name = err.data.collection.name;
+        await refreshCollections();
+        problem = 'Коллекцию уже изменили на другом устройстве: состав и название обновлены с сервера. Проверь и сохрани снова.';
+      } else {
+        problem = err && err.message ? err.message : 'Не удалось сохранить коллекцию.';
+        // Коллекцию уже удалили в другом месте: список обновляем, и её строка уходит.
+        if (err && err.status === 404) refreshCollections();
+      }
     } finally {
       busy = false;
     }

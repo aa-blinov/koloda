@@ -142,7 +142,7 @@ class FeedAPITest(unittest.TestCase):
                                       None, None, None, None, None, None))
         rows = channels["alpha"] + channels["beta"]
         self.db.executemany("INSERT INTO posts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", rows)
-        self.db.executemany("INSERT INTO cache VALUES (?,?,?)",
+        self.db.executemany("INSERT INTO cache (channel,title,fetched) VALUES (?,?,?)",
                             [(channel, channel.title(), now) for channel in channels])
         self.db.commit()
 
@@ -232,7 +232,7 @@ class FeedAPITest(unittest.TestCase):
                             [(name, 1, "https://t.me/%s/1" % name, name, None, None,
                               1_800_000_100, None, None, None, None, None, None)
                              for name in names])
-        self.db.executemany("INSERT INTO cache VALUES (?,?,?)",
+        self.db.executemany("INSERT INTO cache (channel,title,fetched) VALUES (?,?,?)",
                             [(name, name, now) for name in names])
         self.db.commit()
         status, payload = self.request("/api/feed?" + urlencode({"channels": ",".join(names)}))
@@ -326,6 +326,82 @@ class FeedAPITest(unittest.TestCase):
         self.assertEqual(sum(flags.values()), 1)
         self.request("/api/saved", "POST", {"channel": channel, "msg_id": msg_id, "on": False})
         self.assertEqual(self.request("/api/saved")[1]["posts"], [])
+
+    def test_preview_carries_the_saved_flag(self):
+        self.cookie = ""
+        self.register("saver_preview", "long-password")
+        channel, msg_id = self.db.execute(
+            "SELECT channel,msg_id FROM posts WHERE channel='alpha' ORDER BY ts DESC LIMIT 1").fetchone()
+        self.request("/api/saved", "POST", {"channel": channel, "msg_id": msg_id, "on": True})
+        status, body = self.request("/api/preview?c=alpha")
+        self.assertEqual(status, 200)
+        flags = {(p["channel"], p["msg_id"]): p["saved"] for p in body["posts"]}
+        self.assertTrue(flags[(channel, msg_id)])
+        self.assertEqual(sum(flags.values()), 1)
+
+    def test_read_routes_refuse_other_methods(self):
+        status, _ = self.request("/api/feed?channels=alpha", "POST", {})
+        self.assertEqual(status, 405)
+        status, _ = self.request("/api/check?c=alpha", "POST", {})
+        self.assertEqual(status, 405)
+
+    def test_route_failure_answers_500_json_instead_of_a_broken_connection(self):
+        with patch.object(app, "load_state", side_effect=RuntimeError("boom")):
+            status, payload = self.request("/api/state")
+        self.assertEqual(status, 500)
+        self.assertIn("error", payload)
+
+    def test_check_serves_fresh_cache_without_fetching_and_clears_the_failure(self):
+        app._failed["alpha"] = {"message": "старая ошибка", "count": 1, "retry_at": 0}
+        with patch.object(app, "fetch_channel") as fetch:
+            status, payload = self.request("/api/check?c=alpha")
+        fetch.assert_not_called()
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["title"], "Alpha")
+        self.assertNotIn("alpha", app._failed)
+
+    def test_check_fetches_stale_channel_through_the_queue_and_clears_the_failure(self):
+        self.db.execute("UPDATE cache SET fetched=? WHERE channel='alpha'", (int(time.time()) - 3600,))
+        self.db.commit()
+        app._failed["alpha"] = {"message": "старая ошибка", "count": 1, "retry_at": 0}
+        fresh = fake_post("alpha", 901, 2_100_000_100)
+        with patch.object(app, "fetch_channel", return_value=("Alpha", [fresh])) as fetch:
+            status, payload = self.request("/api/check?c=alpha")
+        fetch.assert_called_once()
+        self.assertEqual(status, 200)
+        self.assertNotIn("alpha", app._failed)
+
+    def test_feed_deduplicates_alias_and_canonical_names(self):
+        now = int(time.time())
+        self.db.execute("INSERT OR REPLACE INTO cache (channel,title,fetched,canonical) VALUES (?,?,?,?)",
+                        ("tonlive", "Канон", now, "tlive"))
+        self.db.execute("INSERT OR REPLACE INTO cache (channel,title,fetched,canonical) VALUES (?,?,?,?)",
+                        ("tlive", "Канон", now, "tlive"))
+        post = fake_post("tlive", 901, 2_100_000_000)
+        post["text"] = "канон пост"
+        self.db.execute(app.POST_INSERT, post)
+        self.db.commit()
+        status, payload = self.request("/api/feed?channels=tonlive,tlive")
+        self.assertEqual(status, 200)
+        texts = [p["text"] for p in payload["posts"]]
+        self.assertEqual(texts.count("канон пост"), 1)
+        shown = [p for p in payload["posts"] if p["text"] == "канон пост"]
+        self.assertEqual(shown[0]["channel"], "tlive")
+        # превью по алиасу показывает те же посты
+        status, body = self.request("/api/preview?c=tonlive")
+        self.assertEqual(status, 200)
+        self.assertIn("канон пост", [p["text"] for p in body["posts"]])
+
+    def test_catalog_has_more_only_when_the_extra_row_exists(self):
+        page = [{"username": f"chan{i:02d}"} for i in range(app.CATALOG_PAGE)]
+        with patch.object(app, "search_catalog", return_value=page + [{"username": "chan_extra"}]):
+            status, payload = self.request("/api/catalog")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(payload["channels"]), app.CATALOG_PAGE)
+        self.assertTrue(payload["has_more"])
+        with patch.object(app, "search_catalog", return_value=page):
+            status, payload = self.request("/api/catalog")
+        self.assertFalse(payload["has_more"])
 
     def test_saved_post_rejects_a_bad_channel_name(self):
         self.cookie = ""
@@ -579,9 +655,40 @@ class FeedAPITest(unittest.TestCase):
         self.assertEqual((status, renamed["collection"]["name"], renamed["collection"]["channels"]),
                          (200, "Все новости", ["beta"]))
         self.assertEqual(self.request("/api/collections")[1]["collections"],
-                         [{"id": cid, "name": "Все новости", "channels": ["beta"]}])
+                         [dict(renamed["collection"])])
         self.assertEqual(self.request("/api/collections/delete", "POST", {"id": cid})[0], 200)
         self.assertEqual(self.request("/api/collections")[1]["collections"], [])
+
+    def test_stale_collection_version_conflicts_instead_of_overwriting(self):
+        # Два устройства правят одну коллекцию: устаревшая версия не затирает
+        # чужую правку, а получает 409 с текущим составом.
+        profile = self.login("coll_versions")
+        self.subscribe(profile, "alpha")
+        self.subscribe(profile, "beta")
+        made = self.request("/api/collections/save", "POST",
+                            {"name": "Новости", "channels": ["alpha"]})[1]["collection"]
+        self.assertGreaterEqual(made["updated"], 1)
+        cid = made["id"]
+        # другое устройство сохраняет с той же версией, что видел первый клиент
+        saved_b = self.request("/api/collections/save", "POST",
+                               {"id": cid, "name": "Новости", "channels": ["alpha", "beta"],
+                                "updated": made["updated"]})[1]["collection"]
+        self.assertGreater(saved_b["updated"], made["updated"])
+        # первое устройство со своей устаревшей версией получает конфликт
+        status, payload = self.request("/api/collections/save", "POST",
+                                       {"id": cid, "name": "Новости", "channels": [],
+                                        "updated": made["updated"]})
+        self.assertEqual(status, 409)
+        self.assertEqual(payload["collection"]["channels"], ["alpha", "beta"])
+        self.assertEqual(payload["collection"]["updated"], saved_b["updated"])
+        # состав в базе не тронут устаревшей правкой
+        current = self.request("/api/collections")[1]["collections"][0]
+        self.assertEqual(current["channels"], ["alpha", "beta"])
+        # с актуальной версией сохранение проходит
+        status, _ = self.request("/api/collections/save", "POST",
+                                 {"id": cid, "name": "Новости", "channels": ["beta"],
+                                  "updated": payload["collection"]["updated"]})
+        self.assertEqual(status, 200)
 
     def test_collection_rejects_strangers_and_bad_names(self):
         self.subscribe(self.login("coll_checks"), "alpha")
@@ -738,16 +845,42 @@ class FeedAPITest(unittest.TestCase):
 
     def test_catalog_reports_whether_more_pages_follow(self):
         self.login("catalogpages")
-        # Каталог листается страницами: полная страница значит, что дальше могут быть ещё каналы
+        # Сортировка subs собирает пул из страниц TGMania: лишняя строка пула
+        # означает, что дальше есть ещё страница.
         full = [{"username": f"chan{i}", "name": f"Chan {i}"} for i in range(app.CATALOG_PAGE)]
-        with patch.object(app, "search_catalog", return_value=full) as search:
-            status, payload = self.request("/api/catalog?offset=40")
+        extra = {"username": "chan_extra", "name": "Chan Extra"}
+        with patch.object(app, "search_catalog", return_value=full + [extra]) as search:
+            status, payload = self.request("/api/catalog")
         self.assertEqual(status, 200)
         self.assertTrue(payload["has_more"])
-        self.assertEqual(search.call_args.kwargs["offset"], 40)
+        self.assertEqual(len(payload["channels"]), app.CATALOG_PAGE)
+        self.assertEqual(search.call_args.kwargs["offset"], 0)
         with patch.object(app, "search_catalog", return_value=full[:3]):
             self.assertFalse(self.request("/api/catalog")[1]["has_more"])
         self.assertEqual(self.request("/api/catalog?offset=abc")[0], 400)
+        self.assertEqual(self.request("/api/catalog?sort=bogus")[0], 400)
+
+    def test_catalog_sorts_by_subscribers_and_freshness_over_the_pool(self):
+        self.login("catalogsort")
+        items = [
+            {"username": "chan_old", "subs": 100, "last_ts": 100},
+            {"username": "chan_new", "subs": 1, "last_ts": 999_999},
+            {"username": "chan_big", "subs": 5000, "last_ts": 50},
+        ]
+
+        def fake(q="", category="", limit=40, last_posts=None, offset=0):
+            return list(items) if offset == 0 else []
+
+        with patch.object(app, "search_catalog", side_effect=fake):
+            status, by_fresh = self.request("/api/catalog?sort=fresh")
+            self.assertEqual(status, 200)
+            self.assertEqual([c["username"] for c in by_fresh["channels"]],
+                             ["chan_new", "chan_old", "chan_big"])
+            self.assertFalse(by_fresh["has_more"])
+            status, by_subs = self.request("/api/catalog?sort=subs")
+            self.assertEqual(status, 200)
+            self.assertEqual([c["username"] for c in by_subs["channels"]],
+                             ["chan_big", "chan_old", "chan_new"])
 
     def test_profile_names_accept_both_alphabets(self):
         self.cookie = ""
@@ -947,14 +1080,18 @@ class FeedAPITest(unittest.TestCase):
         status, payload = self.request("/api/settings")
         self.assertEqual(payload["settings"], {"theme": "gruvbox", "mode": "dark", "font": "mono"})
         status, _ = self.request("/api/settings", method="PUT",
-                                 data={"theme": "github", "mode": "light", "font": "serif"})
+                                 data={"theme": "github", "mode": "light", "font": "pixel"})
         self.assertEqual(status, 200)
         status, state = self.request("/api/state")
-        self.assertEqual(state["settings"], {"theme": "github", "mode": "light", "font": "serif"})
+        self.assertEqual(state["settings"], {"theme": "github", "mode": "light", "font": "pixel"})
+        # устаревший клиент с 'serif' (лицо убрано в monos-ui 2.0): значение переезжает в pixel
+        status, _ = self.request("/api/settings", method="PUT", data={"font": "serif"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.request("/api/settings")[1]["settings"]["font"], "pixel")
         status, payload = self.request("/api/settings", method="PUT", data={"theme": "neon"})
         self.assertEqual(status, 400)
         status, payload = self.request("/api/settings")
-        self.assertEqual(payload["settings"], {"theme": "github", "mode": "light", "font": "serif"})
+        self.assertEqual(payload["settings"], {"theme": "github", "mode": "light", "font": "pixel"})
         self.cookie = ""
         self.assertEqual(self.request("/api/settings")[0], 401)
 
@@ -1003,24 +1140,50 @@ class FeedAPITest(unittest.TestCase):
 
     def test_read_mark_can_be_removed(self):
         # человек перечитал пост: он снова должен попасть в «Непрочитанные»
+        # Ответ отметки — дельта (applied), полный список читает GET /api/state.
         self.register("unread_mark", "long-password")
         status, state = self.request("/api/state/read", method="POST",
                                      data={"posts": ["alpha/1", "alpha/3"]})
         self.assertEqual(status, 200)
-        self.assertEqual(set(state["reads"]), {"alpha/1", "alpha/3"})
+        self.assertEqual(set(state["applied"]), {"alpha/1", "alpha/3"})
+        self.assertNotIn("reads", state)
+        self.assertEqual(set(self.request("/api/state")[1]["reads"]), {"alpha/1", "alpha/3"})
         status, state = self.request("/api/state/read", method="POST",
                                      data={"posts": ["alpha/3"], "unread": True})
         self.assertEqual(status, 200)
-        self.assertEqual(state["reads"], ["alpha/1"])
+        self.assertEqual(state["applied"], ["alpha/3"])
+        self.assertTrue(state["unread"])
+        self.assertEqual(self.request("/api/state")[1]["reads"], ["alpha/1"])
         # мусорный ключ не должен ни удаляться, ни падать
         status, state = self.request("/api/state/read", method="POST",
                                      data={"posts": ["../etc/passwd"], "unread": True})
         self.assertEqual(status, 200)
-        self.assertEqual(state["reads"], ["alpha/1"])
+        self.assertEqual(state["applied"], [])
+        self.assertEqual(self.request("/api/state")[1]["reads"], ["alpha/1"])
         # без флага поведение прежнее: отметка ставится
         status, state = self.request("/api/state/read", method="POST",
                                      data={"posts": ["alpha/3"]})
-        self.assertIn("alpha/3", state["reads"])
+        self.assertEqual(state["applied"], ["alpha/3"])
+        self.assertIn("alpha/3", self.request("/api/state")[1]["reads"])
+
+    def test_state_read_answers_unchanged_for_the_seen_version(self):
+        self.register("versioned_reader", "long-password")
+        status, state = self.request("/api/state/read", method="POST",
+                                     data={"posts": ["alpha/1"]})
+        self.assertEqual(status, 200)
+        version = state["version"]
+        self.assertGreaterEqual(version, 1)
+        status, conditional = self.request(f"/api/state?v={version}")
+        self.assertEqual(status, 200)
+        self.assertEqual(conditional, {"unchanged": True, "version": version})
+        # подписка с другого устройства двигает версию: условный ответ кончается
+        self.request("/api/state/subscription", method="POST",
+                     data={"channel": "beta", "subscribed": True})
+        status, full = self.request(f"/api/state?v={version}")
+        self.assertEqual(status, 200)
+        self.assertNotIn("unchanged", full)
+        self.assertIn("beta", full["subs"])
+        self.assertGreater(full["version"], version)
 
     def test_login_lockout_does_not_follow_the_username_alone(self):
         # иначе любой, кто знает имя, закрывает чужой вход на 15 минут
@@ -1064,7 +1227,7 @@ class FeedAPITest(unittest.TestCase):
         self.assertEqual(payload["titles"], {})
 
     def test_feed_titles_cover_only_requested_channels(self):
-        self.db.execute("INSERT INTO cache VALUES ('gamma','Gamma',1)")
+        self.db.execute("INSERT INTO cache (channel,title,fetched) VALUES ('gamma','Gamma',1)")
         self.db.commit()
         status, payload = self.request("/api/feed?" + urlencode({"channels": "alpha"}))
         self.assertEqual(set(payload["titles"]), {"alpha"})
@@ -1076,7 +1239,7 @@ class FeedAPITest(unittest.TestCase):
         for channel in ("alpha", "beta"):
             self.request("/api/state/subscription", method="POST",
                          data={"channel": channel, "subscribed": True})
-        self.db.execute("INSERT INTO cache VALUES ('gamma','Gamma',1)")
+        self.db.execute("INSERT INTO cache (channel,title,fetched) VALUES ('gamma','Gamma',1)")
         self.db.commit()
         status, payload = self.request("/api/feed?" + urlencode({"channels": "alpha"}))
         self.assertEqual(set(payload["titles"]), {"alpha", "beta"})
@@ -1160,7 +1323,7 @@ class FeedAPITest(unittest.TestCase):
         status, state = self.request("/api/state/read", method="POST", client_id="shared-123",
                                      data={"posts": ["alpha/1"]})
         self.assertEqual(status, 200)
-        self.assertIn("alpha/1", state["reads"])
+        self.assertEqual(state["applied"], ["alpha/1"])
         query = urlencode({"channels": "alpha,beta", "hide_read": "1"})
         status, feed = self.request("/api/feed?" + query, client_id="shared-123")
         self.assertEqual(status, 200)
@@ -1263,6 +1426,19 @@ class FetchChannelTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 app.fetch_channel("durov")
 
+    def test_alias_stores_posts_under_the_canonical_owner(self):
+        # Страницу открыли по псевдониму tonlive, data-post отдаёт tlive:
+        # пост обязан лечь под tlive, иначе алиас и канон дублируют ленту.
+        page = ('<meta property="og:title" content="Канал"/>'
+                '<div class="tgme_widget_message" data-post="tlive/7">'
+                '<div class="tgme_widget_message_text">привет</div>'
+                '<time datetime="2026-10-01T00:00:00+00:00"></time></div>').encode()
+        with patch.object(app.urllib.request, "urlopen") as net:
+            net.return_value.read.return_value = page
+            _, posts = app.fetch_channel("tonlive")
+        self.assertEqual(posts[0]["channel"], "tlive")
+        self.assertEqual(posts[0]["url"], "https://t.me/tlive/7")
+
 
 
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
@@ -1285,7 +1461,10 @@ def run_node(script):
         path = os.path.join(temp, "module.mjs")
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(script)
-        return subprocess.run(["node", path], capture_output=True, text=True, check=True).stdout
+        # encoding задан явно: node пишет UTF-8, а локаль Windows без этого
+        # превращает кириллицу в кракозябры и тесты падают только на ней.
+        return subprocess.run(["node", path], capture_output=True, text=True,
+                              encoding="utf-8", check=True).stdout
 
 
 class HistoryTextTest(unittest.TestCase):
@@ -1526,6 +1705,56 @@ class MediaSweepTest(unittest.TestCase):
             self.assertTrue(app.media_step(self.db))
         self.assertEqual(fetch.call_count, 2)
 
+    def test_stale_snapshot_does_not_overwrite_fresher_media(self):
+        # fetch начался раньше sweep: его снимок несёт протухшие ссылки, а в
+        # базе уже лежат свежие от sweep — запись снимка их не откатывает.
+        with patch.object(app, "fetch_channel", side_effect=self.page):
+            self.assertTrue(app.media_step(self.db))
+        self.assertEqual(self.media_url(60), "https://cdn.example/new-60.jpg")
+
+        started = time.time() - 60
+        stale = fake_post("alpha", 60, self.age_ts(60))
+        stale["media"] = json.dumps([{"k": "i", "u": "https://cdn.example/stale-60.jpg"}])
+        stale["text"] = "post 60 snapshot"
+        with patch.dict(app._media_checked, {("alpha", 60): time.time()}):
+            app.store_channel_cache(self.db, "alpha", "Alpha", [stale], fetched_after=started)
+        self.db.commit()
+        self.assertEqual(self.media_url(60), "https://cdn.example/new-60.jpg")
+        # остальные поля снимок применяет как раньше
+        row = self.db.execute("SELECT text FROM posts WHERE channel='alpha' AND msg_id=60").fetchone()
+        self.assertEqual(row[0], "post 60 snapshot")
+
+    def test_sweep_deletes_posts_deleted_in_telegram(self):
+        self.db.execute("INSERT INTO saved_posts VALUES ('sweep_fan','alpha',55,?)", (self.now,))
+        self.db.execute("INSERT INTO user_reads VALUES ('sweep_fan','alpha/55')")
+        self.db.execute("INSERT INTO user_reads VALUES ('reader2','alpha/25')")
+        self.db.commit()
+
+        def page(channel, before=None):
+            title, posts = self.page(channel, before)
+            return title, [p for p in posts if p["msg_id"] not in (55, 25)]
+
+        with patch.object(app, "fetch_channel", side_effect=page):
+            self.assertTrue(app.media_step(self.db))
+        ids = {r[0] for r in self.db.execute("SELECT msg_id FROM posts WHERE channel='alpha'")}
+        self.assertNotIn(55, ids)
+        self.assertNotIn(25, ids)
+        self.assertIn(54, ids)
+        self.assertIn(56, ids)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM saved_posts WHERE channel='alpha'").fetchone()[0], 0)
+        self.assertEqual(self.db.execute(
+            "SELECT COUNT(*) FROM user_reads WHERE post IN ('alpha/55','alpha/25')").fetchone()[0], 0)
+
+    def test_fresh_snapshot_deletes_missing_posts_inside_its_range_only(self):
+        snapshot = [fake_post("alpha", msg, self.age_ts(msg)) for msg in (60, 59, 57)]
+        app.store_channel_cache(self.db, "alpha", "Alpha", snapshot)
+        self.db.commit()
+        ids = {r[0] for r in self.db.execute("SELECT msg_id FROM posts WHERE channel='alpha'")}
+        self.assertNotIn(58, ids)
+        self.assertIn(57, ids)
+        self.assertIn(56, ids)  # ниже диапазона снимка историю не трогаем
+
 
 class CatalogCategoryTest(unittest.TestCase):
     def test_categories_keep_source_slugs_instead_of_building_them_from_labels(self):
@@ -1611,6 +1840,7 @@ class PrivateFetchTest(unittest.TestCase):
     class FakeClient:
         def __init__(self, messages):
             self.messages = messages
+            self.disconnected = False
 
         async def connect(self):
             pass
@@ -1625,7 +1855,7 @@ class PrivateFetchTest(unittest.TestCase):
             return self.messages
 
         async def disconnect(self):
-            pass
+            self.disconnected = True
 
     def test_photo_and_video_become_links_to_the_media_endpoint(self):
         when = datetime(2026, 10, 1, tzinfo=timezone.utc)
@@ -1661,6 +1891,38 @@ class PrivateFetchTest(unittest.TestCase):
             {"k": "i", "u": "/api/tg/media?channel=private%3A-1001234567&msg=10"},
             {"k": "i", "u": "/api/tg/media?channel=private%3A-1001234567&msg=11"},
         ])
+
+    def test_discover_keys_channels_in_the_marked_private_form(self):
+        # Telethon отдаёт entity.id голым числом: ключ канала обязан быть
+        # private:-100… — в такой форме его ждут подписка и лента сервера.
+        class DiscoverClient(self.FakeClient):
+            def iter_dialogs(self):
+                async def gen():
+                    yield SimpleNamespace(
+                        name="Секретный",
+                        entity=SimpleNamespace(id=1234567890, broadcast=True))
+                    yield SimpleNamespace(
+                        name="Не канал",
+                        entity=SimpleNamespace(id=42, broadcast=False))
+                return gen()
+
+        client = DiscoverClient([])
+        with patch.object(app.tg, "_client", return_value=client):
+            rows = asyncio.run(app.tg._discover("prof"))
+        self.assertEqual([r["channel"] for r in rows], ["private:-1001234567890"])
+        self.assertEqual(rows[0]["entity_id"], 1234567890)
+        self.assertTrue(client.disconnected)
+
+    def test_fetch_disconnects_the_client_when_telegram_fails(self):
+        class BrokenClient(self.FakeClient):
+            async def get_entity(self, entity_id):
+                raise RuntimeError("telegram is down")
+
+        client = BrokenClient([])
+        with patch.object(app.tg, "_client", return_value=client):
+            with self.assertRaises(RuntimeError):
+                asyncio.run(app.tg._fetch("prof", "private:-1001234567", 10))
+        self.assertTrue(client.disconnected)
 
     def test_downloaded_media_is_cached_on_disk(self):
         with tempfile.TemporaryDirectory() as temp, patch.object(app.tg, "TG_DIR", temp), \
@@ -1785,7 +2047,7 @@ class PrivateChannelsTest(unittest.TestCase):
         app.DB = self.temp.name + "/feed.db"
         self.db = app.connect()
         now = int(time.time())
-        self.db.executemany("INSERT INTO cache VALUES (?,?,?)", [("alpha", "Alpha", now)])
+        self.db.executemany("INSERT INTO cache (channel,title,fetched) VALUES (?,?,?)", [("alpha", "Alpha", now)])
         self.db.executemany("INSERT INTO posts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", [
             ("alpha", 1, "https://t.me/alpha/1", "публичный пост", None, None,
              1_800_000_050, None, None, None, None, None, None)])
@@ -1957,6 +2219,52 @@ class PrivateChannelsTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(payload["channels"], [])
 
+    def test_tg_subscribe_adds_and_removes_the_subscription(self):
+        cookie, profile = self.session_cookie("profil_a")
+        self.seed_private(profile)
+        status, _ = self.call("/api/tg/subscribe", method="POST",
+                              data={"channel": self.KEY, "subscribed": True}, cookie=cookie)
+        self.assertEqual(status, 200)
+        subscribed = self.db.execute("SELECT 1 FROM user_subs WHERE profile=? AND channel=?",
+                                     (profile, self.KEY)).fetchone()
+        self.assertIsNotNone(subscribed)
+        status, _ = self.call("/api/tg/subscribe", method="POST",
+                              data={"channel": self.KEY, "subscribed": False}, cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertIsNone(self.db.execute("SELECT 1 FROM user_subs WHERE profile=? AND channel=?",
+                                          (profile, self.KEY)).fetchone())
+
+    def test_tg_subscribe_refuses_a_channel_the_profile_does_not_know(self):
+        cookie, _ = self.session_cookie("profil_a")
+        status, _ = self.call("/api/tg/subscribe", method="POST",
+                              data={"channel": "private:-1009999999999", "subscribed": True},
+                              cookie=cookie)
+        self.assertEqual(status, 404)
+
+    def test_tg_sync_refreshes_only_subscribed_channels_and_stores_rows(self):
+        cookie, profile = self.session_cookie("profil_a")
+        self.seed_private(profile)
+        other_key = "private:-1009999999999"
+        self.db.execute("INSERT OR REPLACE INTO tg_channels VALUES (?,?,?,?,?)",
+                        (profile, other_key, -1009999999999, "Чужой список", int(time.time())))
+        self.db.execute("INSERT INTO user_subs VALUES (?,?)", (profile, self.KEY))
+        self.db.commit()
+        seen = []
+
+        def fake_fetch(cid, channel):
+            seen.append(channel)
+            return [fake_post(channel, 8, 1_800_000_100)]
+
+        with patch.object(app.tg, "fetch", side_effect=fake_fetch):
+            status, payload = self.call("/api/tg/sync", method="POST", data={}, cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["saved"], 1)
+        self.assertEqual(payload["errors"], [])
+        self.assertEqual(seen, [self.KEY])
+        rows = self.db.execute("SELECT msg_id FROM private_posts WHERE profile=? ORDER BY msg_id",
+                               (profile,)).fetchall()
+        self.assertEqual([r[0] for r in rows], [7, 8])
+
 
 def luminance(hex_color):
     channels = [int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
@@ -1993,6 +2301,10 @@ class ThemeContrastTest(unittest.TestCase):
         # Блоки :root — это умолчания тех же палитр, их не считаем отдельной парой.
         cls.themes = []
         for palette, mode, body in re.findall(r'\[data-theme="([\w-]+)"\]\[data-mode="(\w+)"\]\s*\{([^}]*)\}', css):
+            # monos-ui 3.x добавил mode=system: его значения резолвятся в те же
+            # dark/light блоки ниже, отдельной палитры у него нет.
+            if mode not in ("light", "dark"):
+                continue
             tokens = dict(re.findall(r"--ui-([\w-]+):\s*(#[0-9a-fA-F]{6})", body))
             cls.themes.append((f"{palette}/{mode}", tokens))
 
@@ -2212,6 +2524,32 @@ class AvatarEndpointTest(unittest.TestCase):
             self.assertEqual(body["avatars"]["delta"], "https://cdn4.telesco.pe/file/delta-new.jpg")
         self.assertEqual(sorted(seen), ["delta", "gamma"])
 
+    def test_stale_photos_beyond_the_fetch_cap_stay_unchecked(self):
+        # Сервер за запрос ходит в t.me не больше чем за 12 каналов: остальные
+        # протухшие не должны числиться проверенными, иначе клиент их не спросит.
+        now = int(time.time())
+        db = app.connect()
+        names = [f"chan{i:02d}" for i in range(15)]
+        db.executemany("INSERT OR REPLACE INTO avatars VALUES (?,?,?)",
+                       [(name, f"https://cdn4.telesco.pe/file/{name}-old.jpg", now - 7 * 3600)
+                        for name in names])
+        db.commit()
+        db.close()
+        seen = []
+
+        def fake(channel):
+            seen.append(channel)
+            return f"https://cdn4.telesco.pe/file/{channel}-new.jpg"
+
+        with patch.object(app, "fetch_avatar", side_effect=fake):
+            status, body = self.get("/api/avatars?channels=" + ",".join(names))
+            self.assertEqual(status, 200)
+            self.assertEqual(len(seen), app.AVATAR_FETCH_CAP)
+            self.assertEqual(sorted(body["checked"]), sorted(seen))
+            status, body = self.get("/api/avatars?channels=" + ",".join(names))
+            self.assertEqual(sorted(body["checked"]), sorted(names))
+        self.assertEqual(sorted(seen), sorted(names))
+
     def test_private_channels_have_no_public_page_to_ask(self):
         with patch.object(app, "fetch_avatar") as fetch:
             status, body = self.get("/api/avatars?channels=private:-1001234567890")
@@ -2376,6 +2714,10 @@ class DatabaseModeTest(unittest.TestCase):
                 post_columns = {row[1] for row in db.execute("PRAGMA table_info(posts)")}
                 self.assertIn("media", post_columns)
                 self.assertEqual(db.execute("SELECT text FROM posts").fetchone()[0], "текст")
+                # Старые image/video колонки переносятся в media, иначе догруженная
+                # история навсегда осталась бы без кадров.
+                self.assertEqual(json.loads(db.execute("SELECT media FROM posts").fetchone()[0]),
+                                 [{"k": "i", "u": "img"}])
                 self.assertEqual(db.execute("SELECT name FROM profiles").fetchone()[0], "Друг")
                 db.close()
             finally:
@@ -2906,6 +3248,18 @@ class ClientAddressTest(unittest.TestCase):
 class HttpFixesTest(unittest.TestCase):
     """Разбор HTTP: тело, которое не читаем, таймаут сокета, методы и очередь соединений."""
 
+    def test_woff_assets_are_served(self):
+        # monos-ui 3.x шипит Medeo Pixel в .woff (woff2 у него нет): без типа
+        # в UI_ASSET_TYPES сервер отвечал на шрифт 404.
+        assets = os.path.join(app.UI_DIR, "assets")
+        names = [n for n in os.listdir(assets) if n.endswith(".woff")] if os.path.isdir(assets) else []
+        if not names:
+            raise unittest.SkipTest("в ui/dist нет woff: сначала npm run build")
+        with feed_server() as server:
+            with urlopen(server.base + "/assets/" + names[0], timeout=5) as response:
+                self.assertEqual(response.status, 200)
+                self.assertIn("font/woff", response.headers.get("Content-Type", ""))
+
     def read_until_eof(self, sock):
         data = b""
         while True:
@@ -3005,7 +3359,7 @@ class InputFixesTest(unittest.TestCase):
             ("alpha", 2, "https://t.me/alpha/2", "обычный текст", None, None, now - 20, None, None, None, None, None, None),
             ("alpha", 3, "https://t.me/alpha/3", "a_b", None, None, now - 10, None, None, None, None, None, None),
         ])
-        self.db.execute("INSERT INTO cache VALUES ('alpha', 'Alpha', ?)", (now,))
+        self.db.execute("INSERT INTO cache (channel,title,fetched) VALUES ('alpha', 'Alpha', ?)", (now,))
         self.db.commit()
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), app.Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)

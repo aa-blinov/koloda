@@ -43,6 +43,7 @@ export function dayLabel(ts) {
 export function when(ts) {
   if (!ts) return '';
   const diff = Date.now() / 1000 - ts;
+  if (diff < 0) return 'только что';
   if (diff < 3600) return Math.floor(diff / 60) + ' мин';
   if (diff < 86400) return Math.floor(diff / 3600) + ' ч';
   if (diff < 604800) return Math.floor(diff / 86400) + ' дн';

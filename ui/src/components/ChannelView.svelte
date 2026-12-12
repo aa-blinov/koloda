@@ -21,6 +21,9 @@
     showUndo,
     loadAvatars,
     markRead,
+    queueSaved,
+    pendingSavedOverlay,
+    expireSession,
   } from '../lib/stores.js';
 
   export let channelName = '';
@@ -53,21 +56,31 @@
   $: subscribed = $subs.includes(channelName);
   $: mark = $avatars.get(channelName) || '';
 
+  let controller = null;
+
   async function load(append = false) {
     if (loading || !validName) return;
     loading = true;
     failed = false;
     const id = ++requestId;
+    if (controller) controller.abort();
+    controller = new AbortController();
     try {
       const params = new URLSearchParams({ c: channelName });
       if (append && cursor) {
         params.set('before_ts', cursor.ts);
-        params.set('before_channel', cursor.channel);
         params.set('before_id', cursor.msg_id);
       }
-      const answer = await api.preview(params);
+      const answer = await api.preview(params, { signal: controller.signal });
       if (id !== requestId) return;
       posts = append ? posts.concat(answer.posts || []) : answer.posts || [];
+      // Флажки сохранения приходят с сервера; офлайн-очередь накладываем поверх.
+      const nextSaved = new Set(saved);
+      for (const post of answer.posts || []) {
+        if (post.saved) nextSaved.add(postKey(post));
+      }
+      pendingSavedOverlay().forEach((on, key) => (on ? nextSaved.add(key) : nextSaved.delete(key)));
+      saved = nextSaved;
       hasMore = Boolean(answer.has_more);
       cursor = answer.next || null;
       // Название приходит с первой страницей: по прямой ссылке его нет ни в каталоге, ни в ленте.
@@ -76,7 +89,8 @@
       await tick();
       dispatch('ready', { key: screenKey });
     } catch (err) {
-      if (id !== requestId) return;
+      if (expireSession(err)) return;
+      if (id !== requestId || (err && err.name === 'AbortError')) return;
       failed = true;
     } finally {
       if (id === requestId) loading = false;
@@ -97,12 +111,20 @@
 
   function toggleSave(event) {
     const { post, saved: wasSaved } = event.detail;
-    api.setSaved(post.channel, post.msg_id, !wasSaved).catch(() => {});
+    queueSaved(post.channel, post.msg_id, !wasSaved);
+    const key = postKey(post);
+    if (wasSaved) saved.delete(key);
+    else saved.add(key);
+    saved = new Set(saved);
   }
 
   onMount(() => {
     if (validName) load(false);
     else dispatch('ready', { key: screenKey });
+  });
+
+  onDestroy(() => {
+    if (controller) controller.abort();
   });
 </script>
 
@@ -146,7 +168,7 @@
         <Skeleton class="h-32" />
         <Skeleton class="h-32" />
       </div>
-    {:else if failed}
+    {:else if failed && !posts.length}
       <EmptyState title="Не удалось загрузить публикации" description="Попробуй позже.">
         <svelte:fragment slot="actions">
           <Button on:click={() => load(false)}>Попробовать снова</Button>
@@ -155,6 +177,9 @@
     {:else if !posts.length}
       <EmptyState title="Публикаций нет" description="Этот канал пока ничего не опубликовал." />
     {:else}
+      {#if failed}
+        <Notice tone="warning" title="Не удалось загрузить ещё публикаций">Показаны уже загруженные.</Notice>
+      {/if}
       {#each posts as post (postKey(post))}
         <PostCard
           {post}
@@ -162,6 +187,7 @@
           title={$titles[post.channel] || heading}
           avatar={$avatars.get(post.channel) || ''}
           saved={saved.has(postKey(post))}
+          on:openChannel={(event) => dispatch('openChannel', event.detail)}
           on:lightbox={(event) => dispatch('lightbox', event.detail)}
           on:toggleSave={toggleSave}
         />
@@ -203,7 +229,7 @@
     display: inline-flex;
     align-items: center;
     gap: var(--ui-space-field);
-    min-height: 36px;
+    min-height: 44px;
     padding: 0 var(--ui-space-base);
     color: var(--ui-ink);
     text-decoration: none;

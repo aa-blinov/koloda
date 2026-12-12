@@ -44,17 +44,17 @@ colors:
     overlay: "rgba(60,56,54,.3)"
 typography:
   body:
-    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+    fontFamily: "Medeo Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: 1.625
   ui:
-    fontFamily: "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
+    fontFamily: "Medeo Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
     fontSize: "12px"
     fontWeight: 700
     letterSpacing: "0.1em"
-  serif:
-    fontFamily: "Source Serif 4, ui-serif, Georgia, Times New Roman, serif"
+  pixel:
+    fontFamily: "Medeo Pixel, ui-monospace, monospace"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: 1.625
@@ -127,7 +127,7 @@ document used to disagree, the kit wins.
 
 - The palette and the lightness are chosen by the profile and stored with it:
   one of the six palettes of the kit, dark or light or as in the system.
-- One typeface, JetBrains Mono, served from the address of the service
+- One typeface by default, Medeo Mono, served from the address of the service
   itself, so the page does not ask a third party for a font.
 - One radius, the one of the kit, on every rectangle. The pill belongs to the
   search, the circle to the dots and to the scrollbar.
@@ -195,16 +195,17 @@ test and recomputing the numbers quoted in the README.
 
 ## Typography
 
-**Display face:** JetBrains Mono.
-**Body face:** JetBrains Mono.
-**Serif face:** Source Serif 4, for the profile that asks for it (the kit's face).
+**Display face:** Medeo Mono.
+**Body face:** Medeo Mono.
+**Pixel face:** Medeo Pixel, for the profile that asks for it (the kit's face).
 
-The faces come from the Monos kit, which bundles them in the build and serves
-them from the address of the service itself. The stack behind each face is the
-kit's own. The profile can switch the interface to a serif face, and the
-reading face follows it. The server accepts three names for the setting,
-`mono`, `serif` and `sans`; the dialog presents the first two, and the third
-has no rule in the CSS, so it falls back to the default.
+The faces come from the Monos kit (monos-ui 3.5.3), which bundles them in the
+build and serves them from the address of the service itself. The stack behind
+each face is the kit's own. The profile can switch the interface to the pixel
+face, and the reading face follows it. The server accepts three names for the
+setting, `mono`, `pixel` and `sans`, each with a rule in the kit's CSS. The
+old `serif` name (Source Serif 4, removed from the kit in 2.0) is accepted
+and read as `pixel`.
 
 ### Hierarchy
 

@@ -23,7 +23,7 @@ the screen itself, read [../DESIGN.md](../DESIGN.md).
 | `test_app.py` | The tests. The HTTP server stands on a random port and Telegram is mocked. |
 | `audit_media.py` | The audit of the media against what t.me serves now. A service script: not in the image, not in the tests. |
 | `sync.py`, `serve.py` | The old variant with Telethon and RSS. The current service does not call them. |
-| `fonts/` | JetBrains Mono, four woff2 files, served from the address of the service itself. |
+| `fonts/` | The Medeo faces of the Monos kit (mono, sans, pixel), bundled into the build and served from the address of the service itself. |
 
 Inside `app.py` the code is grouped by concern: the parsing of the preview
 pages (`strip_pagination`, `rich_text`, `parse_preview`, `parse_doc`,

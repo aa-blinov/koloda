@@ -8,6 +8,6 @@ export default {
   content: [
     './index.html',
     './src/**/*.{svelte,js}',
-    './node_modules/@monos/ui/src/**/*.svelte',
+    './node_modules/@monos/ui/src/**/*.{svelte,js}',
   ],
 };

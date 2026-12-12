@@ -20,6 +20,9 @@
     avatars,
     markRead,
     markUnread,
+    queueSaved,
+    pendingSavedOverlay,
+    expireSession,
     loadAvatars,
     showUndo,
     setSubscription,
@@ -62,6 +65,9 @@
   let freshCount = 0;
   let checkTimer = null;
   let refreshingChannels = [];
+  // Поколение загрузок: проверка «нового» не должна считать по постам, которые
+  // за время её полёта уже заменил ручной refresh.
+  let loadGeneration = 0;
 
   async function checkNew() {
     if (document.hidden || loading || !started || feedMode !== 'feed') return;
@@ -70,8 +76,10 @@
     if (!list.length) return;
     const params = new URLSearchParams({ channels: list.join(','), q: '' });
     if (!$showRead) params.set('hide_read', '1');
+    const generation = loadGeneration;
     try {
       const answer = await api.feed(params);
+      if (generation !== loadGeneration) return;
       const top = posts[0];
       const have = new Set(posts.map(postKey));
       freshCount = (answer.posts || []).filter(
@@ -107,8 +115,11 @@
   // The day separator: a post of another day starts a new group.
   $: groups = groupByDay(posts);
 
-  // Имя действующего фильтра: коллекция или канал.
-  $: filterName = collection ? collection.name : tab;
+  // Имя действующего фильтра: коллекция или канал (у приватного — его название,
+  // если сервер его уже отдавал, а не служебный ключ).
+  $: filterName = collection
+    ? collection.name
+    : $titles[tab] || (tab.startsWith('private:') ? 'Приватный канал' : tab);
   $: collectionHasChannels =
     Boolean(collection && (collection.channels || []).some((channel) => $subs.includes(channel)));
 
@@ -130,6 +141,7 @@
     // Новый запрос отменяет предыдущий, а не ждёт его: клик по фильтру во время
     // загрузки иначе терялся, и лента оставалась прежней.
     failed = false;
+    loadGeneration += 1;
     if (!append) freshCount = 0;
     const id = ++requestId;
     if (controller) controller.abort();
@@ -150,8 +162,7 @@
           params.set('before_channel', savedCursor.channel);
           params.set('before_id', savedCursor.msg_id);
         }
-        answer = await api.saved(params);
-        savedCursor = answer.next || null;
+        answer = await api.saved(params, { signal });
       } else {
         // Список каналов считаем здесь, а не в реактивной переменной: реактивная
         // строка обновилась бы только после выхода из функции, и запрос ушёл бы
@@ -165,10 +176,13 @@
           params.set('before_id', cursor.msg_id);
         }
         if (!$showRead) params.set('hide_read', '1');
-        answer = await api.feed(params);
-        cursor = answer.next || null;
+        answer = await api.feed(params, { signal });
       }
       if (id !== requestId) return;
+      // Курсор ставит только актуальный запрос: поздний ответ отменённого
+      // иначе перезаписывал его, и следующая страница пропускала посты.
+      if (feedMode === 'saved') savedCursor = answer.next || null;
+      else cursor = answer.next || null;
       posts = append ? posts.concat(answer.posts || []) : answer.posts || [];
       syncSaved(answer.posts || [], !append);
       hasMore = Boolean(answer.has_more);
@@ -192,7 +206,9 @@
       await tick();
       dispatch('ready', { key: screenKey });
     } catch (err) {
-      // Отменённый запрос — это не ошибка: его заменил следующий.
+      if (expireSession(err)) return;
+      // Отменённый запрос — это не ошибка: его заменил следующий. Таймаут сети
+      // сюда же не относится: AbortError приходит только от нашего сигнала.
       if (id !== requestId || (err && err.name === 'AbortError')) return;
       failed = true;
       if (!append) posts = [];
@@ -207,12 +223,16 @@
   // сохранённые посты показывали «Сохранить», и снять сохранение было нельзя.
   function syncSaved(list, replace) {
     const keys = list.filter((post) => post.saved).map((post) => postKey(post));
-    savedPosts = new Set(replace ? keys : [...savedPosts, ...keys]);
+    const next = new Set(replace ? keys : [...savedPosts, ...keys]);
+    // Офлайн-сохранения из очереди ещё не знает сервер: накладываем поверх.
+    pendingSavedOverlay().forEach((on, key) => (on ? next.add(key) : next.delete(key)));
+    savedPosts = next;
   }
 
-  // Сохранение на сервере и отметка на экране меняются одним путём.
+  // Сохранение идёт той же очередью, что отметки и подписки: офлайн не теряется,
+  // а ошибка не глотается молча.
   function setServerSaved(post, on) {
-    api.setSaved(post.channel, post.msg_id, on).catch(() => {});
+    queueSaved(post.channel, post.msg_id, on);
     const key = postKey(post);
     if (on) savedPosts.add(key);
     else savedPosts.delete(key);
@@ -244,9 +264,30 @@
 
   // Карточку уже увезла её собственная анимация: здесь её убирают и меняют
   // отметки. «Вернуть» отменяет отметки и ставит карточку первой в колоде.
+  // Подсказка жестов колоды: сами свайпы новичку не видно до первого драга,
+  // поэтому показываем строку один раз, до первого свайпа или по крестику.
+  let deckHintSeen = false;
+  try {
+    deckHintSeen = localStorage.getItem('koloda.deckHintSeen') === '1';
+  } catch (err) {
+    deckHintSeen = false;
+  }
+  $: showDeckHint = deck && posts.length > 0 && !deckHintSeen;
+
+  function dismissDeckHint() {
+    deckHintSeen = true;
+    try {
+      localStorage.setItem('koloda.deckHintSeen', '1');
+    } catch (err) {
+      // Частное окно: подсказка вернётся в следующий раз, и вреда от этого нет.
+    }
+  }
+
   function deckSwipe(event) {
+    if (!deckHintSeen) dismissDeckHint();
     const { direction, post, was } = event.detail;
     const key = postKey(post);
+    const index = posts.findIndex((item) => postKey(item) === key);
     posts = posts.filter((item) => postKey(item) !== key);
     // Новая верхняя карточка начинает с нуля: та, что поднялась, уже стала верхней.
     lift = 0;
@@ -270,8 +311,14 @@
     showUndo(text, () => {
       if (readChanged) markUnread(key);
       if (saveChanged) setServerSaved(post, was.saved);
-      // На место по времени, а не наверх: за время отмены лента могла обновиться.
-      posts = insertByTime(posts, post);
+      if (inSaved) {
+        // Сохранённый список упорядочен по времени сохранения, а не публикации:
+        // возвращаем пост на прежний индекс, а не по дате поста.
+        posts = insertAt(posts, index, post);
+      } else {
+        // На место по времени, а не наверх: за время отмены лента могла обновиться.
+        posts = insertByTime(posts, post);
+      }
     });
   }
 
@@ -294,7 +341,7 @@
       ? 'Сохранённых публикаций нет'
       : collection && !collectionHasChannels
         ? 'В коллекции пока нет каналов'
-        : collectionHasChannels || subs.length
+        : collectionHasChannels || $subs.length
         ? 'Ты всё прочитал'
         : 'Пока пусто';
   $: deckEmptyText = query
@@ -303,7 +350,7 @@
       ? 'Публикацию сохраняет кнопка «Сохранить» у поста.'
       : collection && !collectionHasChannels
         ? 'Добавь каналы в коллекцию из списка каналов или со страницы канала.'
-      : subs.length
+      : $subs.length
         ? 'Новых публикаций нет. Загляни позже или проверь сейчас.'
         : 'Добавь канал в каталоге — и публикации появятся здесь.';
 
@@ -333,6 +380,9 @@
   }
 
   function onKey(event) {
+    // В колоде смонтированы только две карточки: j/k/u по всему списку отмечали
+    // и двигали невидимые посты. Колодой управляют жест и кнопки.
+    if (deck) return;
     const key = event.detail;
     if (key === 'j') step(1);
     if (key === 'k') step(-1);
@@ -537,22 +587,15 @@
             </Button>
           </span>
         {/if}
-        <!-- Обновить — значок: подпись остаётся в aria-label и в подсказке. Так строка колоды
-             влезает в одну линию, как панель инструментов в Material 3. -->
         {#if feedMode === 'feed'}
-          <IconButton label={refreshing ? 'Обновляю' : 'Обновить'} variant="ghost" size="sm" on:click={pullRefresh}>
-            <Icon name="refresh" size={18} />
-          </IconButton>
+          <Button variant="quiet" size="sm" on:click={pullRefresh}>
+            <Icon name="refresh" size={18} />{refreshing ? 'Обновляю' : 'Обновить'}
+          </Button>
         {/if}
         <!-- Полный экран: шапка и разделы уходят, карточка занимает экран. Выход — этой же кнопкой. -->
-        <IconButton
-          label={$immersive ? 'Обычный вид' : 'Полный экран'}
-          variant="ghost"
-          size="sm"
-          on:click={() => setImmersive(!$immersive)}
-        >
-          <Icon name={$immersive ? 'collapse' : 'expand'} size={18} />
-        </IconButton>
+        <Button variant="quiet" size="sm" on:click={() => setImmersive(!$immersive)}>
+          <Icon name={$immersive ? 'collapse' : 'expand'} size={18} />{$immersive ? 'Свернуть' : 'Во весь экран'}
+        </Button>
       </div>
       {#if searchHint}
         <p class="deck-hint" role="status">{searchHint}</p>
@@ -564,13 +607,22 @@
       {/if}
     </div>
 
+    {#if showDeckHint}
+      <p class="deck-gesture-hint" role="status">
+        <span>Вправо: прочитано, влево: сохранить</span>
+        <button type="button" class="deck-hint-close" aria-label="Понятно" on:click={dismissDeckHint}>
+          <Icon name="close" size={14} />
+        </button>
+      </p>
+    {/if}
+
     <div class="deck-stack" class:dragging bind:this={stack}>
-      {#if loading && !posts.length}
+      {#if (loading || !started) && !posts.length}
         <div class="skeletons">
           <Skeleton height="8rem" />
           <Skeleton height="8rem" />
         </div>
-      {:else if failed}
+      {:else if failed && !posts.length}
         <EmptyState title="Не удалось загрузить ленту" description="Проверь соединение и попробуй ещё раз.">
           <svelte:fragment slot="actions">
               <Button on:click={pullRefresh}>Попробовать снова</Button>
@@ -592,7 +644,7 @@
         </EmptyState>
       {:else}
         {#each posts.slice(0, 2) as post, i (postKey(post))}
-          <div class="deck-card" class:behind={i === 1} style="--lift: {lift}">
+          <div class="deck-card" class:behind={i === 1} inert={i === 1 ? true : undefined} style="--lift: {lift}">
             <PostCard
               {post}
               front={i === 0}
@@ -635,7 +687,7 @@
   class="pull"
   data-busy={refreshing ? '1' : null}
   data-drag={pullHeight ? '1' : null}
-  style="height: {refreshing ? 40 : pullHeight}px"
+  style={refreshing || pullHeight ? `height: ${refreshing ? 40 : pullHeight}px` : undefined}
 >
   <Icon name="refresh" />
   <span>{refreshing ? 'Обновляю…' : 'Потяни, чтобы обновить'}</span>
@@ -681,13 +733,13 @@
   {/if}
 
   <div id="postList">
-  {#if loading && !posts.length}
+  {#if (loading || !started) && !posts.length}
     <div class="skeletons">
       <Skeleton height="8rem" />
       <Skeleton height="8rem" />
       <Skeleton height="8rem" />
     </div>
-  {:else if failed}
+  {:else if failed && !posts.length}
     <EmptyState title="Не удалось загрузить ленту" description="Проверь соединение и попробуй ещё раз.">
       <svelte:fragment slot="actions">
         <Button on:click={() => load(false)}>Попробовать снова</Button>
@@ -728,6 +780,11 @@
       </svelte:fragment>
     </EmptyState>
   {:else}
+    {#if failed}
+      <Notice tone="warning" title="Не удалось загрузить ещё публикаций">
+        Уже показанные остались на месте. <Button variant="text" size="sm" on:click={() => load(true)}>Попробовать снова</Button>
+      </Notice>
+    {/if}
     {#if freshCount}
       <div class="fresh-new">
         <Button variant="secondary" size="sm" on:click={applyFresh}>Новые публикации: {freshCount}</Button>
@@ -995,6 +1052,31 @@
     margin: 0;
     color: var(--ui-ink-soft);
     font-size: 12.5px;
+  }
+
+  .deck-gesture-hint {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ui-space-snug);
+    margin: 0;
+    color: var(--ui-ink-soft);
+    font-size: 12.5px;
+    text-align: center;
+  }
+
+  .deck-hint-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--ui-control-touch);
+    min-height: var(--ui-control-touch);
+    padding: 0;
+    border: 0;
+    border-radius: var(--ui-radius);
+    background: none;
+    color: var(--ui-ink-soft);
+    cursor: pointer;
   }
 
   .deck-btn {

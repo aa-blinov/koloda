@@ -741,7 +741,7 @@ body {
 
 .channel-action {
   flex: 0 0 auto;
-  min-height: 36px;
+  min-height: 44px;
   padding: 0 var(--ui-space-base);
   border: 0;
   border-radius: var(--ui-radius);
@@ -862,6 +862,15 @@ body {
   gap: var(--ui-space-snug);
   color: var(--ui-ink-soft);
   font-size: 13px;
+}
+
+/* На сенсорном широком экране подсказка жеста видна всегда: тянуть иначе
+   неоткуда узнать. Без касания она не занимает место. */
+@media (any-pointer: coarse) {
+  .pull {
+    height: 28px;
+    font-size: 12px;
+  }
 }
 
 .pull[data-busy] svg {

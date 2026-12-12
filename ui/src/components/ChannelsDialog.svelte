@@ -100,11 +100,15 @@
     linkError = '';
     const name = link
       .trim()
-      .replace(/^https?:\/\/(www\.)?t\.me\//, '')
+      .replace(/^https?:\/\/(www\.)?t\.me\/(s\/)?/, '')
       .replace(/^@/, '')
       .split('/')[0];
     if (!name) {
       linkError = 'Напиши имя канала или ссылку на него.';
+      return;
+    }
+    if (!/^[A-Za-z0-9_]{3,32}$/.test(name)) {
+      linkError = 'Неверное имя канала. Проверь ссылку: нужно имя от 3 до 32 символов.';
       return;
     }
     adding = true;
@@ -131,10 +135,13 @@
     creating = true;
     collectionError = '';
     try {
-      // Каналы в коллекцию отбирает родитель: здесь только сама коллекция.
-      await api.saveCollection({ name, channels: [] });
+      const answer = await api.saveCollection({ name, channels: [] });
       collectionName = '';
       await refreshCollections();
+      // Сразу редактор новой коллекции: галочки ставятся без второго захода
+      // через шестерёнку в списке.
+      const saved = answer && answer.collection;
+      if (saved) dispatch('editCollection', saved);
     } catch (err) {
       collectionError = (err && err.message) || 'Не удалось создать коллекцию.';
     } finally {
@@ -172,7 +179,7 @@
     <TextField
       label="Канал по ссылке"
       bind:value={link}
-      placeholder="@username или t.me/username"
+      placeholder="@канал или t.me/канал"
       autocomplete="off"
       variant="boxed"
     />
@@ -215,7 +222,7 @@
                   referrerpolicy="no-referrer"
                   on:error={() => {
                     broken = new Set(broken).add($avatars.get(channel));
-                    renewAvatar(channel);
+                    renewAvatar(channel, $avatars.get(channel));
                   }}
                 />
               {:else}

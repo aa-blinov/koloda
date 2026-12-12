@@ -1210,7 +1210,8 @@ def run(device_filter, only):
                 phone = run_device == "phone"
                 viewport = {"width": 420, "height": 900} if phone else {"width": 1280, "height": 860}
                 # bypass_csp: wait_for_function со строкой вычисляет её через eval, а CSP приложения eval не даёт.
-                # Политику проверяет отдельно csp_check.py, здесь она мешала бы самим проверкам.
+                # Политику проверяет отдельно SecurityHeadersTest в test_app.py,
+                # здесь она мешала бы самим проверкам.
                 ctx = browser.new_context(viewport=viewport, is_mobile=phone, has_touch=phone, bypass_csp=True)
                 pg = ctx.new_page()
                 pg.set_default_timeout(20000)

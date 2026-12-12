@@ -69,5 +69,8 @@ export function parseChannelList(text) {
  * блокнотом и его можно было переслать человеку.
  */
 export function buildChannelList(subs) {
-  return subs.map((channel) => 'https://t.me/' + channel).join('\n') + '\n';
+  // Только публичные имена: у приватного ключа (private:-100…) адреса t.me нет,
+  // и ссылка из него получается битой.
+  const names = (Array.isArray(subs) ? subs : []).filter((channel) => CHANNEL_NAME.test(channel));
+  return names.length ? names.map((channel) => 'https://t.me/' + channel).join('\n') + '\n' : '';
 }
