@@ -546,7 +546,7 @@
     class:with-tabs={$phone && view !== 'feed' && !isSub}
   >
     <header class="topbar">
-      <div class="bar" class:searching={searchOpen}>
+      <div class="bar" class:searching={searchOpen} class:sub={isSub}>
         {#if isSub}
           <!-- Подэкран: назад туда, откуда пришли. Кнопка стоит первой:
                иначе заголовок оказывается левее неё и шапка выглядит сломанной. -->
@@ -1216,6 +1216,12 @@
     .bar {
       max-width: none;
       justify-content: flex-end;
+    }
+
+    /* Подэкраны: «назад» и заголовок стоят слева, как везде принято;
+       правый край шапки широкого экрана здесь пуст и только уводит их. */
+    .bar.sub {
+      justify-content: flex-start;
     }
 
     .bar-right {
