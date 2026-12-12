@@ -229,7 +229,7 @@
       class="channel-field"
     />
     <span id="channelAdd">
-      <Button class="cta" type="submit">{t('catalog.addByLink')}</Button>
+      <Button class="cta" type="submit" size="lg">{t('catalog.addByLink')}</Button>
     </span>
   </form>
 
@@ -251,19 +251,21 @@
     </div>
   {/if}
 
-  {#if categories.length}
-    <div class="cats-row">
-      <Select
-        options={categoryOptions}
-        value={category}
-        label={t('catalog.catsLabel')}
-        on:change={(event) => pickCategory(event.detail.value)}
-      />
-    </div>
-  {/if}
+  <div class="catalog-controls">
+    {#if categories.length}
+      <div class="cats-row">
+        <Select
+          options={categoryOptions}
+          value={category}
+          label={t('catalog.catsLabel')}
+          on:change={(event) => pickCategory(event.detail.value)}
+        />
+      </div>
+    {/if}
 
-  <div class="sort-row">
-    <SegmentedControl options={sorts} value={sort} label={t('catalog.sortLabel')} on:change={(e) => pickSort(e.detail.value)} />
+    <div class="sort-row">
+      <SegmentedControl options={sorts} value={sort} label={t('catalog.sortLabel')} on:change={(e) => pickSort(e.detail.value)} />
+    </div>
   </div>
 
   {#if loading && !channels.length}
@@ -391,16 +393,32 @@
     min-width: 0;
   }
 
-  /* Выпадашка категорий: компактна на широком экране (max-width),
-     на телефоне во всю колонку. Ряды чипов убраны: список из двадцати
-     категорий в выпадашке занимает одну строку вместо четырёх. */
-  .cats-row {
-    max-width: 340px;
+  /* Кнопка той же высоты, что поле (lg = 44 px): форма выравнивает их по низу,
+     с разной высотой верхи строк разъезжались. */
+  .channel-form #channelAdd :global(button) {
+    height: 44px;
+  }
+
+  /* Категории и сортировка в одной строке, где хватает ширины: выпадашка
+     ограничена, сегменты сортировки рядом. На телефоне — друг под другом. */
+  .catalog-controls {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: var(--ui-space-base);
     margin-bottom: var(--ui-space-base);
   }
 
-  .sort-row {
-    margin-bottom: var(--ui-space-base);
+  .cats-row {
+    flex: 0 1 340px;
+    min-width: 220px;
+  }
+
+  @media (max-width: 900px), (pointer: coarse) {
+    .cats-row,
+    .sort-row {
+      flex: 1 1 100%;
+    }
   }
 
   /* Телефон: ряд сортировки занимает колонку, а подписи ужимаются внутри
