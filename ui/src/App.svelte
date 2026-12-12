@@ -1011,10 +1011,13 @@
     animation: enter-back 220ms cubic-bezier(0.2, 0.7, 0.3, 1);
   }
 
+  /* Только вертикаль: горизонтальный сдвиг контейнера на всю ширину экрана
+     на 10px вылезал за край и на момент открытия экрана включал
+     горизонтальную полосу прокрутки. */
   @keyframes enter-forward {
     from {
       opacity: 0;
-      transform: translate(10px, 6px);
+      transform: translateY(6px);
     }
     to {
       opacity: 1;
@@ -1025,7 +1028,7 @@
   @keyframes enter-back {
     from {
       opacity: 0;
-      transform: translate(-10px, -6px);
+      transform: translateY(-6px);
     }
     to {
       opacity: 1;
