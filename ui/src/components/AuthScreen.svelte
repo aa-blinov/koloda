@@ -6,7 +6,7 @@
    * letters open /verify?token=… and /reset?token=… straight into their mode.
    */
   import { createEventDispatcher, onDestroy, onMount } from 'svelte';
-  import { Button, Card, Notice, SegmentedControl, TextField } from '@monos/ui';
+  import { Button, Card, Notice, PasswordField, SegmentedControl, TextField } from '@monos/ui';
 
   import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
@@ -257,25 +257,25 @@
       {/if}
 
       {#if mode === 'login' || mode === 'register' || mode === 'reset'}
-        <TextField variant="boxed"
+        <PasswordField variant="boxed"
           id="authPassword"
-          type="password"
           label={mode === 'reset' ? t('auth.newPassword') : t('auth.password')}
           bind:value={password}
           autocomplete={mode === 'login' ? 'current-password' : 'new-password'}
           placeholder={mode === 'login' ? t('auth.passwordPhLogin') : t('auth.passwordPhNew')}
+          showLabel={t('auth.showPassword')}
           size="lg"
         />
       {/if}
 
       {#if mode === 'register' || mode === 'reset'}
-        <TextField variant="boxed"
+        <PasswordField variant="boxed"
           id="authConfirm"
-          type="password"
           label={t('auth.confirm')}
           bind:value={confirm}
           autocomplete="new-password"
           placeholder={t('auth.confirmPh')}
+          showLabel={t('auth.showPassword')}
           size="lg"
         />
       {/if}

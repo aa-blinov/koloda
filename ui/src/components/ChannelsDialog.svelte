@@ -243,20 +243,14 @@
             {/if}
           </button>
           <!-- Быстрое «в коллекцию»: канал и его коллекции, без похода в каталог. -->
-          <button
-            type="button"
-            class="quiet-btn btn-outline unsub-btn"
-            on:click={() => dispatch('unsubscribe', channel)}
-          >{t('channels.unsubscribe')}</button>
-          <button
-            type="button"
-            class="quiet-btn btn-outline"
-            on:click={() => dispatch('channelCollections', channel)}
-          >
+          <Button variant="secondary" size="sm" class="unsub-btn" on:click={() => dispatch('unsubscribe', channel)}>
+            {t('channels.unsubscribe')}
+          </Button>
+          <Button variant="secondary" size="sm" on:click={() => dispatch('channelCollections', channel)}>
             {collectionCounts.get(channel)
               ? t('channel.inCollections', { n: collectionCounts.get(channel) })
               : t('channel.toCollection')}
-          </button>
+          </Button>
           </div>
         {/each}
       </div>
@@ -412,34 +406,6 @@
 
     .row > .chan {
       flex: 1 1 100%;
-    }
-  }
-
-  .quiet-btn.btn-outline {
-    border: 1px solid var(--ui-line);
-    border-radius: var(--ui-radius);
-    padding: 0 var(--ui-space-snug);
-    color: var(--ui-ink);
-  }
-
-  .quiet-btn {
-    flex: 0 0 auto;
-    min-height: var(--ui-control-touch);
-    padding: 0 var(--ui-space-base);
-    background: none;
-    border: 0;
-    border-radius: var(--ui-radius);
-    color: var(--ui-ink-soft);
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-
-  @media (hover: hover) {
-    .quiet-btn:hover {
-      color: var(--ui-ink);
-      background: color-mix(in srgb, var(--ui-ink) 8%, transparent);
     }
   }
 

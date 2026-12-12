@@ -9,7 +9,7 @@
    */
   import { createEventDispatcher } from 'svelte';
   import { get } from 'svelte/store';
-  import { Button, Modal, Notice, TextField } from '@monos/ui';
+  import { Button, Checkbox, Modal, Notice, TextField } from '@monos/ui';
 
   import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
@@ -158,15 +158,10 @@
       <ul class="picks" id="chanCollList">
         {#each $collections as coll (coll.id)}
           <li>
-            <label>
-              <input
-                type="checkbox"
-                value={coll.id}
-                checked={(coll.channels || []).includes(channel)}
-                on:change={(event) => toggleInCollection(coll, event.currentTarget.checked)}
-              />
-              <span>{coll.name}</span>
-            </label>
+            <Checkbox
+              checked={(coll.channels || []).includes(channel)}
+              on:change={(event) => toggleInCollection(coll, event.target.checked)}
+            >{coll.name}</Checkbox>
           </li>
         {/each}
       </ul>
@@ -181,15 +176,10 @@
         <ul>
           {#each available as name (name)}
             <li>
-              <label>
-                <input
-                  type="checkbox"
-                  value={name}
-                  checked={picked.includes(name)}
-                  on:change={(event) => toggle(name, event.currentTarget.checked)}
-                />
-                <span>{($titles && $titles[name]) || name}</span>
-              </label>
+              <Checkbox
+                checked={picked.includes(name)}
+                on:change={(event) => toggle(name, event.target.checked)}
+              >{($titles && $titles[name]) || name}</Checkbox>
             </li>
           {/each}
         </ul>
@@ -209,13 +199,15 @@
 
   <svelte:fragment slot="footer">
     {#if collection && collection.id && !channel}
-      <span id="collDelete">
+      <span id="collDelete" class="foot-btn">
         <Button variant="danger" on:click={remove} disabled={busy}>{t('common.delete')}</Button>
       </span>
     {/if}
-    <Button variant="secondary" on:click={() => dispatch('close')}>{t('common.cancel')}</Button>
+    <span class="foot-btn">
+      <Button variant="secondary" on:click={() => dispatch('close')}>{t('common.cancel')}</Button>
+    </span>
     {#if !channel}
-      <span id="collSave">
+      <span id="collSave" class="foot-btn">
         <Button class="cta" on:click={save} loading={busy}>{t('common.save')}</Button>
       </span>
     {/if}
@@ -224,6 +216,14 @@
 </div>
 
 <style>
+  /* Футер редактора: варианты кнопок кита разной высоты сами по себе —
+     приводим все три к одной. */
+  .foot-btn :global(button) {
+    min-height: 44px;
+    padding: 0 var(--ui-space-base);
+    font-size: 13px;
+  }
+
   .channels {
     margin: var(--ui-space-base) 0;
   }
@@ -240,16 +240,6 @@
     border-bottom: 1px solid var(--ui-line);
   }
 
-  .channels label {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-snug);
-    min-height: var(--ui-control-touch);
-    cursor: pointer;
-  }
-
-
-
   .picks {
     list-style: none;
     padding: 0;
@@ -258,14 +248,6 @@
 
   .picks li {
     border-bottom: 1px solid var(--ui-line);
-  }
-
-  .picks label {
-    display: flex;
-    align-items: center;
-    gap: var(--ui-space-snug);
-    min-height: var(--ui-control-touch);
-    cursor: pointer;
   }
 
   .hint {

@@ -13,7 +13,7 @@
    *   history, and the hash follows the screen.
    */
   import { onMount, tick } from 'svelte';
-  import { NavItem, Button, Chip, IconButton, SearchField, Toaster } from '@monos/ui';
+  import { NavItem, BottomNav, Button, Chip, IconButton, SearchField, Toaster } from '@monos/ui';
 
   import AuthScreen from './components/AuthScreen.svelte';
   import FeedView from './components/FeedView.svelte';
@@ -57,6 +57,12 @@
     { value: 'saved', label: t('app.saved'), icon: 'bookmark' },
   ];
   $: currentLang = $lang;
+  $: bottomItems = MAIN.map((m) => ({ id: m.value, label: m.label }));
+
+  function iconOf(id) {
+    const found = MAIN.find((m) => m.value === id);
+    return found ? found.icon : 'feed';
+  }
 
   export let view = 'feed';
   export let feedMode = 'feed';
@@ -751,21 +757,16 @@
 
   <!-- Нижняя панель: на телефоне главные экраны должны быть под пальцем,
        и на подэкранах её сменяет стрелка «назад» в шапке. -->
-  <nav class="tabs" class:hidden={isSub} class:immersive={$phone && view === 'feed' && $immersive} aria-label={t('app.navMain')}>
-    {#each MAIN as item (item.value)}
-      <button
-        type="button"
-        class="tab"
-        aria-current={section === item.value ? 'page' : undefined}
-        on:click={() => pickSection(item.value)}
-      >
-        <span class="ui-tab-icon">
-          <Icon name={item.icon} size={24} />
-        </span>
-        <span class="ui-tab-label">{item.label}</span>
-      </button>
-    {/each}
-  </nav>
+  <div class="koloda-tabs" class:hidden={isSub} class:immersive={$phone && view === 'feed' && $immersive}>
+    <BottomNav
+      items={bottomItems}
+      value={section}
+      label={t('app.navMain')}
+      on:change={(event) => pickSection(event.detail)}
+    >
+      <svelte:fragment slot="icon" let:item><Icon name={iconOf(item.id)} size={24} /></svelte:fragment>
+    </BottomNav>
+  </div>
 
   <ChannelsDialog
     open={channelsOpen}
@@ -776,7 +777,7 @@
       const channel = event.detail;
       channelsOpen = false;
       setSubscription(channel, false);
-      showUndo('Канал «' + channel + '» убран из ленты.', () => setSubscription(channel, true));
+      showUndo(t('channel.undoRemoved', { ch: channel }), () => setSubscription(channel, true));
     }}
     on:openChannel={(event) => {
       channelsOpen = false;
@@ -957,7 +958,7 @@
   }
 
   .shell.immersive .bar,
-  .tabs.immersive {
+  .koloda-tabs.immersive {
     display: none;
   }
 
@@ -1046,38 +1047,10 @@
   }
 
   /* Нижняя панель — только на телефоне: на широком экране разделы стоят
-     в шапке, и палец до низа экрана не дотягивается. */
-  .tabs {
+     в шапке, и палец до низа экрана не дотягивается. Сама панель — BottomNav
+     кита (fixed, safe-area внутри), обёртка лишь показывает и прячет её. */
+  .koloda-tabs {
     display: none;
-  }
-
-  .tab {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
-    padding: 6px 4px calc(6px + var(--ui-safe-bottom));
-    background: none;
-    border: 0;
-    /* Подпись панели — текст, поэтому роль текстовая: ink-muted на фоне
-       не проходит 4.5:1 для 12 px. */
-    color: var(--ui-ink-soft);
-    font: inherit;
-    font-size: 12px;
-    cursor: pointer;
-  }
-
-  .tab[aria-current='page'] {
-    color: var(--ui-accent-text);
-  }
-
-  /* Пилюля активного раздела рисуется китом (профиль Android); здесь только центровка иконки. */
-  .tab .ui-tab-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 
   .sync-status,
@@ -1124,19 +1097,11 @@
       letter-spacing: 0;
     }
 
-    .tabs {
-      position: fixed;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      z-index: 30;
-      display: flex;
-      height: calc(var(--koloda-tabs) + var(--ui-safe-bottom));
-      background: var(--ui-bg);
-      border-top: 1px solid var(--ui-line);
+    .koloda-tabs {
+      display: block;
     }
 
-    .tabs.hidden {
+    .koloda-tabs.hidden {
       display: none;
     }
 

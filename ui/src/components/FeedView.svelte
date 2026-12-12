@@ -7,7 +7,7 @@
   import { createEventDispatcher } from 'svelte';
   import { get } from 'svelte/store';
   import { fly } from 'svelte/transition';
-  import { Button, Chip, EmptyState, IconButton, Notice, Skeleton, Spinner } from '@monos/ui';
+  import { Button, Chip, EmptyState, IconButton, Notice, Skeleton } from '@monos/ui';
 
   import PostCard from './PostCard.svelte';
   import Icon from './Icon.svelte';
@@ -612,9 +612,9 @@
     {#if showDeckHint}
       <p class="deck-gesture-hint" role="status">
         <span>{t('feed.deckHint')}</span>
-        <button type="button" class="deck-hint-close" aria-label={t('feed.deckHintClose')} on:click={dismissDeckHint}>
+        <IconButton label={t('feed.deckHintClose')} variant="ghost" size="sm" on:click={dismissDeckHint}>
           <Icon name="close" size={14} />
-        </button>
+        </IconButton>
       </p>
     {/if}
 
@@ -1046,19 +1046,7 @@
     text-align: center;
   }
 
-  .deck-hint-close {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: var(--ui-control-touch);
-    min-height: var(--ui-control-touch);
-    padding: 0;
-    border: 0;
-    border-radius: var(--ui-radius);
-    background: none;
-    color: var(--ui-ink-soft);
-    cursor: pointer;
-  }
+
 
   .deck-btn {
     display: flex;

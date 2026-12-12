@@ -5,7 +5,7 @@
    */
   import { onDestroy, onMount } from 'svelte';
   import { get } from 'svelte/store';
-  import { Button, DescriptionList, Kbd, Notice, SegmentedControl, Select, Separator, Tabs, TextField } from '@monos/ui';
+  import { Button, DescriptionList, Notice, PasswordField, SegmentedControl, Select, Separator, Tabs, TextField } from '@monos/ui';
 
   import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
@@ -376,11 +376,11 @@
               placeholder={t('profile.emailPh')}
               class="form-field"
             />
-            <TextField variant="boxed"
-              type="password"
+            <PasswordField variant="boxed"
               label={t('profile.password')}
               bind:value={password}
               autocomplete="current-password"
+              showLabel={t('auth.showPassword')}
               class="form-field"
             />
             <Button class="cta" type="submit" loading={busy}>{t('profile.saveEmail')}</Button>

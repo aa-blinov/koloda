@@ -5,7 +5,7 @@
    */
   import { createEventDispatcher } from 'svelte';
   import { get } from 'svelte/store';
-  import { Button, toast } from '@monos/ui';
+  import { Button, copyText, toast } from '@monos/ui';
 
   import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
@@ -113,29 +113,12 @@
   // выглядит мёртвой: копирование уже происходило, но молча.
   async function share() {
     const url = postLink(post);
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(url);
-      } else {
-        throw new Error('no clipboard');
-      }
+    // copyText кита: сначала clipboard API, затем запасной путь через поле;
+    // возвращает false, только если не сработало и то и другое.
+    if (await copyText(url)) {
       toast(t('post.copied'));
-    } catch (err) {
-      try {
-        const area = document.createElement('textarea');
-        area.value = url;
-        area.style.position = 'fixed';
-        area.style.opacity = '0';
-        document.body.appendChild(area);
-        area.select();
-        // execCommand возвращает false без исключения, когда копирование не сработало.
-        const copied = document.execCommand('copy');
-        document.body.removeChild(area);
-        if (!copied) throw new Error('copy failed');
-        toast(t('post.copied'));
-      } catch (fallbackErr) {
-        window.prompt(t('post.promptLink'), url);
-      }
+    } else {
+      window.prompt(t('post.promptLink'), url);
     }
   }
 
