@@ -644,7 +644,7 @@
             variant="outline"
             label={leftLabel}
             tooltipText=""
-            class="deck-ringbtn"
+            class="deck-ringbtn bg-surface shadow-[var(--ui-shadow-rest)] transition-transform duration-[var(--ui-duration-fast)] active:scale-[0.92] motion-reduce:transition-none motion-reduce:active:scale-100"
             style="color: var(--ui-accent-text)"
             on:click={() => deckButton('left')}
           >
@@ -659,7 +659,7 @@
             variant="outline"
             label={t('feed.share')}
             tooltipText=""
-            class="deck-ringbtn"
+            class="deck-ringbtn bg-surface shadow-[var(--ui-shadow-rest)] transition-transform duration-[var(--ui-duration-fast)] active:scale-[0.92] motion-reduce:transition-none motion-reduce:active:scale-100"
             style="color: var(--ui-ink)"
             on:click={() => deckButton('share')}
           >
@@ -674,7 +674,7 @@
             variant="outline"
             label={t('feed.deckReadBtn')}
             tooltipText=""
-            class="deck-ringbtn"
+            class="deck-ringbtn bg-surface shadow-[var(--ui-shadow-rest)] transition-transform duration-[var(--ui-duration-fast)] active:scale-[0.92] motion-reduce:transition-none motion-reduce:active:scale-100"
             style="color: var(--ui-success-text)"
             on:click={() => deckButton('right')}
           >
@@ -900,21 +900,16 @@
   @media (prefers-reduced-motion: reduce) {
     .deck-slot,
     .deck-slot :global(.post),
-    .deck-slot.behind :global(.post > *),
-    :global(.deck-ringbtn) {
+    .deck-slot.behind :global(.post > *) {
       transition: none;
     }
   }
 
   /* Следующая карточка в покое — пустая рамка: её текст проступал бы в полоске
-     под верхней. Текст проявляется по мере протяжки. */
+     под верхней. Текст проявляется по мере протяжки (--lift ставит SwipeDeck)
+     и идёт за пальцем сразу, без перехода. */
   .deck-slot.behind :global(.post > *) {
     opacity: var(--lift);
-    transition: opacity var(--ui-duration-base);
-  }
-
-  :global(.ui-swipe-deck[data-dragging]) .deck-slot.behind :global(.post > *) {
-    transition: none;
   }
 
   /* Фото — лицо карточки: первый кадр занимает всё, что осталось между текстом
@@ -1033,18 +1028,6 @@
     gap: var(--ui-space-hair);
     font-size: 12px;
     color: var(--ui-ink-soft);
-  }
-
-  /* Круг кнопки — kit IconButton round xl: здесь только поверхность и тень
-     кольца поверх контурного варианта. */
-  :global(.deck-ringbtn) {
-    background: var(--ui-surface);
-    box-shadow: var(--ui-shadow-rest);
-    transition: transform var(--ui-duration-fast);
-  }
-
-  :global(.deck-ringbtn:active) {
-    transform: scale(0.92);
   }
 
   .feed-title {

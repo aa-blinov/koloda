@@ -5,7 +5,7 @@
    */
   import { createEventDispatcher } from 'svelte';
   import { get } from 'svelte/store';
-  import { Avatar, Icon, IconButton, Button, Link, copyText, toast } from '@monos/ui';
+  import { AttachmentCard, Avatar, Card, Icon, IconButton, Button, Link, copyText, toast } from '@monos/ui';
 
   import { api } from '../lib/api.js';
   import { when, viewsText, postKey, postLink } from '../lib/format.js';
@@ -246,17 +246,18 @@
   {/if}
 
   {#if post.doc}
-    <a class="doc" href={post.doc.url} target="_blank" rel="noopener">
-      <Icon name="file" size={20} />
-      <span>
-        <span class="nm">{post.doc.title || t('post.file')}</span>
-        {#if post.doc.meta}<span class="mt">{post.doc.meta}</span>{/if}
-      </span>
-    </a>
+    <AttachmentCard
+      class="doc"
+      name={post.doc.title || t('post.file')}
+      meta={post.doc.meta || ''}
+      href={post.doc.url}
+      downloadLabel={t('post.downloadFile')}
+      on:open={() => window.open(post.doc.url, '_blank', 'noopener')}
+    />
   {/if}
 
   {#if post.preview}
-    <a class="preview" href={post.preview.url} target="_blank" rel="noopener">
+    <Card as="a" href={post.preview.url} target="_blank" rel="noopener" interactive padding="sm" class="preview">
       {#if post.preview.image}
         <img loading="lazy" src={post.preview.image} alt="" on:error={reload} />
       {/if}
@@ -265,7 +266,7 @@
         {#if post.preview.title}<span class="pv-title">{post.preview.title}</span>{/if}
         {#if post.preview.desc}<span class="pv-desc">{post.preview.desc}</span>{/if}
       </span>
-    </a>
+    </Card>
   {/if}
 
   {#if reactions.length}
