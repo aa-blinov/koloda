@@ -184,7 +184,7 @@
       autocomplete="off"
       variant="boxed"
     />
-    <Button class="cta" type="submit" loading={adding}>{t('channels.add')}</Button>
+    <Button type="submit" size="lg" loading={adding}>{t('channels.add')}</Button>
   </form>
 
   {#if linkState}
@@ -335,7 +335,7 @@
         variant="boxed"
         size="sm"
       />
-      <Button class="cta" type="submit" size="sm" loading={creating} disabled={!collectionName.trim()}>
+      <Button type="submit" size="lg" loading={creating} disabled={!collectionName.trim()}>
         {t('channels.create')}
       </Button>
     </form>

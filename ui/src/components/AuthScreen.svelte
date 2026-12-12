@@ -331,7 +331,7 @@
 
       {#if label}
         <span id="authSubmit" class="submit">
-          <Button class="cta" type="submit" full loading={busy} disabled={blocked} size="lg">{label}</Button>
+          <Button type="submit" full loading={busy} disabled={blocked} size="lg">{label}</Button>
         </span>
       {/if}
 

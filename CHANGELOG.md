@@ -24,6 +24,9 @@ All notable changes to koloda. Versions are ordered newest first.
 
 ### Changed
 
+- Primary actions take the kit's own size (`size="lg"`) instead of the custom
+  `.cta` class that repainted kit buttons over the top, and the backup download
+  is a kit button with `href` and `download` instead of a hand-styled anchor.
 - The deck teaches its gestures: a one-time hint line says right is read and
   left is save, the refresh and full-screen buttons carry words instead of
   icons alone, and pull-to-refresh shows its hint on touch-wide screens.

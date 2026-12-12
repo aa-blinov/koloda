@@ -199,16 +199,16 @@
 
   <svelte:fragment slot="footer">
     {#if collection && collection.id && !channel}
-      <span id="collDelete" class="foot-btn">
-        <Button variant="danger" on:click={remove} disabled={busy}>{t('common.delete')}</Button>
+      <span id="collDelete">
+        <Button variant="danger" size="lg" on:click={remove} disabled={busy}>{t('common.delete')}</Button>
       </span>
     {/if}
-    <span class="foot-btn">
-      <Button variant="secondary" on:click={() => dispatch('close')}>{t('common.cancel')}</Button>
+    <span>
+      <Button variant="secondary" size="lg" on:click={() => dispatch('close')}>{t('common.cancel')}</Button>
     </span>
     {#if !channel}
-      <span id="collSave" class="foot-btn">
-        <Button class="cta" on:click={save} loading={busy}>{t('common.save')}</Button>
+      <span id="collSave">
+        <Button size="lg" on:click={save} loading={busy}>{t('common.save')}</Button>
       </span>
     {/if}
   </svelte:fragment>
@@ -216,14 +216,6 @@
 </div>
 
 <style>
-  /* Футер редактора: варианты кнопок кита разной высоты сами по себе —
-     приводим все три к одной. */
-  .foot-btn :global(button) {
-    min-height: 44px;
-    padding: 0 var(--ui-space-base);
-    font-size: 13px;
-  }
-
   .channels {
     margin: var(--ui-space-base) 0;
   }

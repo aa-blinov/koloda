@@ -140,7 +140,7 @@
 
     <div class="ch-actions">
       <span id="chAction">
-        <Button class="cta" on:click={toggle}>{subscribed ? t('channel.removeFromFeed') : t('channel.addToFeed')}</Button>
+        <Button size="lg" on:click={toggle}>{subscribed ? t('channel.removeFromFeed') : t('channel.addToFeed')}</Button>
       </span>
       <span id="chColl" class="ch-coll">
         {#if subscribed}

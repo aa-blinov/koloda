@@ -229,7 +229,7 @@
       class="channel-field"
     />
     <span id="channelAdd">
-      <Button class="cta" type="submit" size="lg">{t('catalog.addByLink')}</Button>
+      <Button type="submit" size="lg">{t('catalog.addByLink')}</Button>
     </span>
   </form>
 
@@ -391,12 +391,6 @@
   .channel-form :global(.channel-field) {
     flex: 1 1 220px;
     min-width: 0;
-  }
-
-  /* Кнопка той же высоты, что поле (lg = 44 px): форма выравнивает их по низу,
-     с разной высотой верхи строк разъезжались. */
-  .channel-form #channelAdd :global(button) {
-    height: 44px;
   }
 
   /* Категории и сортировка в одной строке, где хватает ширины: выпадашка

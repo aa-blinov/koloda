@@ -383,7 +383,7 @@
               showLabel={t('auth.showPassword')}
               class="form-field"
             />
-            <Button class="cta" type="submit" size="lg" loading={busy}>{t('profile.saveEmail')}</Button>
+            <Button type="submit" size="lg" loading={busy}>{t('profile.saveEmail')}</Button>
           </form>
 
           {#if emailMessage}
@@ -468,10 +468,10 @@
           <h2>{t('profile.backupTitle')}</h2>
           <p class="hint">{t('profile.backupHint')}</p>
           <div class="data-actions">
-            <a class="export" href="/api/state/export" download="koloda-lenta.jsonl">
-              <Icon name="download" size={14} />
+            <Button variant="secondary" href="/api/state/export" download="koloda-lenta.jsonl">
+              <svelte:fragment slot="icon"><Icon name="download" size={14} /></svelte:fragment>
               {t('profile.downloadBackup')}
-            </a>
+            </Button>
             <Button on:click={() => backupInput.click()} loading={dataBusy}>{t('profile.uploadBackup')}</Button>
           </div>
           <input type="file" accept=".jsonl" hidden bind:this={backupInput} on:change={importBackup} />
@@ -624,33 +624,6 @@
   .email-form :global(.form-field) {
     width: 100%;
     max-width: 420px;
-  }
-
-  .export {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ui-space-field);
-    min-height: 44px;
-    color: var(--ui-ink);
-    text-decoration: none;
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
-  /* Палец: ссылка не ниже 48 px. Здесь, а не в app.css: высота задана
-     в этом блоке, и общее правило его не перебивает. */
-  @media (pointer: coarse) {
-    .export {
-      min-height: 48px;
-    }
-  }
-
-  @media (hover: hover) {
-    .export:hover {
-      color: var(--ui-accent-text);
-    }
   }
 
   .tg-actions {

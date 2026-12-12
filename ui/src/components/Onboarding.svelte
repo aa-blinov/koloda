@@ -141,16 +141,16 @@
   {/if}
 
   <svelte:fragment slot="footer">
-    <Button variant="text" on:click={skip}>{t('onboarding.skipAll')}</Button>
+    <Button variant="text" size="lg" on:click={skip}>{t('onboarding.skipAll')}</Button>
     <span class="spacer"></span>
     {#if step === 1}
-      <Button class="cta" on:click={next}>{t('onboarding.next')}</Button>
+      <Button size="lg" on:click={next}>{t('onboarding.next')}</Button>
     {:else if step === 2}
-      <Button class="cta" on:click={next}>
+      <Button size="lg" on:click={next}>
         {picked.size ? t('onboarding.pickAdd', { n: picked.size }) : t('onboarding.pickSkip')}
       </Button>
     {:else}
-      <Button class="cta" on:click={finish}>{t('onboarding.finish')}</Button>
+      <Button size="lg" on:click={finish}>{t('onboarding.finish')}</Button>
     {/if}
   </svelte:fragment>
 </Modal>
