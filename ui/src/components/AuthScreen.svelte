@@ -10,6 +10,7 @@
 
   import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
+  import { t } from '../lib/i18n.js';
 
   export let bootError = '';
   // Вошедший открыл ссылку из письма: после подтверждения или сброса выходим в ленту,
@@ -21,41 +22,29 @@
   // Как на сервере: письмо повторно не уходит чаще раза в минуту.
   const RESEND_SECONDS = 60;
   // Сервер отвечает одинаково, уйдёт письмо или нет (лимит, неизвестный адрес), поэтому текст не утверждает отправку.
-  const NEUTRAL_NOTE = 'Если адрес можно использовать, письмо придёт. Перейди по ссылке из него.';
 
   const formModes = ['login', 'register', 'forgot', 'reset'];
   const resendModes = ['check', 'verify-failed', 'forgot-sent'];
 
-  const titles = {
-    login: 'Своя лента',
-    register: 'Своя лента',
-    forgot: 'Восстановление пароля',
-    reset: 'Новый пароль',
-    check: 'Проверь почту',
-    verify: 'Подтверждение почты',
-    verified: 'Почта подтверждена',
-    'verify-failed': 'Ссылка не сработала',
-    'forgot-sent': 'Проверь почту',
-    'reset-done': 'Пароль изменён',
-    'reset-failed': 'Ссылка не сработала',
-  };
+  function titleFor(value) {
+    if (value === 'login' || value === 'register') return t('auth.titleFeed');
+    if (value === 'forgot') return t('auth.title.forgot');
+    if (value === 'reset') return t('auth.title.reset');
+    if (value === 'check' || value === 'forgot-sent') return t('auth.title.check');
+    if (value === 'verify') return t('auth.title.verify');
+    if (value === 'verified') return t('auth.title.verified');
+    if (value === 'verify-failed' || value === 'reset-failed') return t('auth.title.verifyFailed');
+    if (value === 'reset-done') return t('auth.title.resetDone');
+    return t('auth.titleFeed');
+  }
 
-  const help = {
-    login: 'Введи имя и пароль своего профиля.',
-    register: 'Имя нужно, чтобы входить. Почта нужна, чтобы подтвердить профиль и восстановить пароль.',
-    forgot: 'Напиши почту профиля: на неё придёт письмо со ссылкой для восстановления.',
-    reset: 'Придумай новый пароль: не меньше 8 символов.',
-  };
-
-  const labels = {
-    login: 'Войти',
-    register: 'Создать профиль',
-    forgot: 'Отправить письмо',
-    reset: 'Сохранить пароль',
-    verified: 'Войти',
-    'reset-done': 'Войти',
-    'reset-failed': 'Запросить новую ссылку',
-  };
+  function labelFor(value) {
+    if (value === 'register') return t('auth.label.register');
+    if (value === 'forgot') return t('auth.label.forgot');
+    if (value === 'reset') return t('auth.label.reset');
+    if (value === 'reset-failed') return t('auth.label.resetFailed');
+    return t('auth.label.login');
+  }
 
   let mode = 'login';
   let email = '';
@@ -72,14 +61,14 @@
   $: formMode = formModes.includes(mode);
   $: resendMode = resendModes.includes(mode);
   $: blocked = resendMode && cooldown > 0;
-  $: resendLabel = cooldown > 0 ? `Отправить ещё раз через ${cooldown} с` : 'Отправить письмо ещё раз';
-  $: label = resendMode ? resendLabel : labels[mode] || '';
+  $: resendLabel = cooldown > 0 ? t('auth.resendIn', { n: cooldown }) : t('auth.resend');
+  $: label = resendMode ? resendLabel : labelFor(mode);
 
   const isEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
   const cleanAddress = () => history.replaceState(history.state, '', '/');
 
   function fail(text) {
-    status = { tone: 'danger', title: 'Не получилось', text };
+    status = { tone: 'danger', title: t('common.somethingWrong'), text };
   }
 
   function show(next) {
@@ -91,8 +80,8 @@
 
   function passwordProblem() {
     const length = [...password].length;
-    if (length < 8 || length > 128) return 'Пароль должен быть от 8 до 128 символов.';
-    if (password !== confirm) return 'Пароли не совпадают.';
+    if (length < 8 || length > 128) return t('auth.passwordLength');
+    if (password !== confirm) return t('auth.passwordMismatch');
     return '';
   }
 
@@ -146,7 +135,7 @@
       if (problem) return fail(problem);
     }
     if ((mode === 'register' || mode === 'forgot') && !isEmail(email)) {
-      return fail('Введи действующий адрес почты.');
+      return fail(t('auth.emailInvalid'));
     }
     busy = true;
     try {
@@ -177,11 +166,11 @@
         // Пароль верный, а почта ещё не подтверждена: сервер так и говорит.
         sentTo = '';
         show('check');
-        status = { tone: 'warning', title: 'Почта не подтверждена', text: err.message };
+        status = { tone: 'warning', title: t('auth.emailUnconfirmedTitle'), text: err.message };
       } else if (mode === 'reset' && err.status === 400) {
         show('reset-failed');
       } else {
-        fail(err.message || 'Не удалось выполнить вход.');
+        fail(err.message || t('auth.loginFail'));
       }
     } finally {
       busy = false;
@@ -191,13 +180,13 @@
   async function resend() {
     if (busy || cooldown > 0) return;
     const address = (sentTo || email).trim();
-    if (!isEmail(address)) return fail('Введи почту, на которую создан профиль.');
+    if (!isEmail(address)) return fail(t('auth.enterEmailForProfile'));
     busy = true;
     status = null;
     try {
       if (mode === 'forgot-sent') await api.forgot(address);
       else await api.resendVerification(address);
-      status = { tone: 'info', title: 'Проверь почту', text: NEUTRAL_NOTE };
+      status = { tone: 'info', title: t('auth.title.check'), text: t('auth.neutral') };
       startCooldown();
     } catch (err) {
       fail(err.message);
@@ -222,23 +211,21 @@
       <Icon name="send" size={20} />
       <span>Колода</span>
     </div>
-    <h1>{titles[mode]}</h1>
+    <h1>{titleFor(mode)}</h1>
 
     {#if mode === 'login' || mode === 'register'}
-      <p class="auth-lead">
-        Выбирай каналы и читай их публикации в одном месте. У каждого профиля своя подборка.
-      </p>
+      <p class="auth-lead">{t('auth.lead')}</p>
 
       <!-- Переключатель, а не две кнопки: так видно, где ты сейчас. -->
       <div class="auth-modes">
         <span id="authRegisterMode">
           <SegmentedControl
             options={[
-              { value: 'login', label: 'Уже есть профиль' },
-              { value: 'register', label: 'Создать профиль' },
+              { value: 'login', label: t('auth.modeLogin') },
+              { value: 'register', label: t('auth.modeRegister') },
             ]}
             value={mode}
-            label="Действие с профилем"
+            label={t('auth.actionLabel')}
             on:change={(event) => show(event.detail.value)}
           />
         </span>
@@ -250,9 +237,9 @@
         <TextField variant="boxed"
           id="authEmail"
           type="email"
-          label="Почта"
+          label={t('auth.email')}
           bind:value={email}
-          placeholder="например, you@example.com"
+          placeholder={t('auth.emailPh')}
           autocomplete="email"
           size="lg"
         />
@@ -261,10 +248,10 @@
       {#if mode === 'login' || mode === 'register'}
         <TextField variant="boxed"
           id="authUsername"
-          label="Имя профиля"
+          label={t('auth.username')}
           bind:value={username}
           autocomplete="username"
-          placeholder="например, читатель7"
+          placeholder={t('auth.usernamePh')}
           size="lg"
         />
       {/if}
@@ -273,10 +260,10 @@
         <TextField variant="boxed"
           id="authPassword"
           type="password"
-          label={mode === 'reset' ? 'Новый пароль' : 'Пароль'}
+          label={mode === 'reset' ? t('auth.newPassword') : t('auth.password')}
           bind:value={password}
           autocomplete={mode === 'login' ? 'current-password' : 'new-password'}
-          placeholder={mode === 'login' ? 'твой пароль' : 'минимум 8 символов'}
+          placeholder={mode === 'login' ? t('auth.passwordPhLogin') : t('auth.passwordPhNew')}
           size="lg"
         />
       {/if}
@@ -285,62 +272,52 @@
         <TextField variant="boxed"
           id="authConfirm"
           type="password"
-          label="Повтори пароль"
+          label={t('auth.confirm')}
           bind:value={confirm}
           autocomplete="new-password"
-          placeholder="тот же пароль"
+          placeholder={t('auth.confirmPh')}
           size="lg"
         />
       {/if}
 
       {#if formMode}
-        <p class="auth-help">{help[mode]}</p>
+        <p class="auth-help">{t('auth.help.' + mode)}</p>
       {:else if mode === 'check' && sentTo}
-        <p class="auth-text">
-          Адрес: <strong>{sentTo}</strong>. {NEUTRAL_NOTE} Ссылка подтверждает почту и действует 24 часа.
-          Если письма не будет, проверь папку «Спам».
-        </p>
+        <p class="auth-text">{t('auth.checkSent', { email: sentTo, neutral: t('auth.neutral') })}</p>
       {:else if mode === 'check'}
-        <p class="auth-text">
-          Профиль ещё ждёт подтверждения почты. Введи почту профиля. {NEUTRAL_NOTE}
-        </p>
+        <p class="auth-text">{t('auth.checkNoSent', { neutral: t('auth.neutral') })}</p>
         <TextField variant="boxed"
           id="authEmail"
           type="email"
-          label="Почта"
+          label={t('auth.email')}
           bind:value={email}
-          hint="Почта, на которую создан профиль"
+          placeholder={t('auth.emailPh')}
+          hint={t('auth.emailHint')}
           autocomplete="email"
           size="lg"
         />
       {:else if mode === 'verify'}
-        <p class="auth-text">Проверяем ссылку…</p>
+        <p class="auth-text">{t('auth.verifying')}</p>
       {:else if mode === 'verified'}
-        <p class="auth-text">Теперь можно войти в профиль с именем и паролем.</p>
+        <p class="auth-text">{t('auth.verifiedText')}</p>
       {:else if mode === 'verify-failed'}
-        <p class="auth-text">
-          Ссылка устарела, уже использована или неполная. Если почта уже подтверждена, просто войди.
-          Иначе введи почту профиля. {NEUTRAL_NOTE}
-        </p>
+        <p class="auth-text">{t('auth.verifyFailedText', { neutral: t('auth.neutral') })}</p>
         <TextField variant="boxed"
           id="authEmail"
           type="email"
-          label="Почта"
+          label={t('auth.email')}
           bind:value={email}
-          hint="Почта, на которую создан профиль"
+          placeholder={t('auth.emailPh')}
+          hint={t('auth.emailHint')}
           autocomplete="email"
           size="lg"
         />
       {:else if mode === 'forgot-sent'}
-        <p class="auth-text">
-          {NEUTRAL_NOTE} Ссылка для нового пароля действует 30 минут.
-        </p>
+        <p class="auth-text">{t('auth.forgotSent', { neutral: t('auth.neutral') })}</p>
       {:else if mode === 'reset-done'}
-        <p class="auth-text">Теперь войди с новым паролем.</p>
+        <p class="auth-text">{t('auth.resetDoneText')}</p>
       {:else if mode === 'reset-failed'}
-        <p class="auth-text">
-          Ссылка устарела, уже использована или неполная. Запроси новую: письмо придёт на почту профиля.
-        </p>
+        <p class="auth-text">{t('auth.resetFailedText')}</p>
       {/if}
 
       <div id="authMessage" role="status">
@@ -349,7 +326,7 @@
         {/if}
       </div>
       {#if bootError}
-        <Notice tone="warning" title="Сервис">{bootError}</Notice>
+        <Notice tone="warning" title={t('common.somethingWrong')}>{bootError}</Notice>
       {/if}
 
       {#if label}
@@ -360,17 +337,15 @@
 
       <div class="auth-links">
         {#if mode === 'login'}
-          <Button variant="text" size="sm" on:click={() => show('forgot')}>Забыл пароль?</Button>
+          <Button variant="text" size="sm" on:click={() => show('forgot')}>{t('auth.forgotLink')}</Button>
         {:else if mode !== 'verify' && mode !== 'verified' && mode !== 'reset-done'}
-          <Button variant="text" size="sm" on:click={() => show('login')}>Вернуться ко входу</Button>
+          <Button variant="text" size="sm" on:click={() => show('login')}>{t('auth.backToLogin')}</Button>
         {/if}
       </div>
     </form>
 
     {#if mode === 'login' || mode === 'register'}
-      <p class="auth-footnote">
-        Для ленты не нужен аккаунт Telegram. Восстановить пароль можно по подтверждённой почте.
-      </p>
+      <p class="auth-footnote">{t('auth.footnote')}</p>
     {/if}
     </Card>
   </div>
@@ -487,12 +462,6 @@
     font-size: 14px;
     line-height: 1.5;
     margin: 0;
-  }
-
-  .auth-text strong {
-    color: var(--ui-ink);
-    font-weight: 700;
-    overflow-wrap: anywhere;
   }
 
   .auth-links {

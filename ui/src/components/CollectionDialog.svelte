@@ -14,6 +14,7 @@
   import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
   import { subs, titles, collections, refreshCollections } from '../lib/stores.js';
+  import { t } from '../lib/i18n.js';
 
   export let open = false;
   export let collection = null;
@@ -78,9 +79,9 @@
       } catch (err) {
         if (err && err.status === 409) {
           await refreshCollections();
-          problem = 'Коллекцию уже изменили на другом устройстве. Отметь галочки заново.';
+          problem = t('collection.conflictToggle');
         } else {
-          problem = err && err.message ? err.message : 'Не удалось сохранить коллекцию.';
+          problem = err && err.message ? err.message : t('collection.saveError');
         }
       } finally {
         busy = false;
@@ -112,9 +113,9 @@
         picked = [...(err.data.collection.channels || [])];
         name = err.data.collection.name;
         await refreshCollections();
-        problem = 'Коллекцию уже изменили на другом устройстве: состав и название обновлены с сервера. Проверь и сохрани снова.';
+        problem = t('collection.conflictSave');
       } else {
-        problem = err && err.message ? err.message : 'Не удалось сохранить коллекцию.';
+        problem = err && err.message ? err.message : t('collection.saveError');
         // Коллекцию уже удалили в другом месте: список обновляем, и её строка уходит.
         if (err && err.status === 404) refreshCollections();
       }
@@ -133,7 +134,7 @@
       dispatch('deleted', collection.id);
       dispatch('close');
     } catch (err) {
-      problem = err && err.message ? err.message : 'Не удалось удалить коллекцию.';
+      problem = err && err.message ? err.message : t('channels.deleteError');
     } finally {
       busy = false;
     }
@@ -143,16 +144,16 @@
 <div id="collOvl">
 <Modal
   {open}
-  title={channel ? 'Коллекции канала' : collection && collection.id ? 'Коллекция' : 'Новая коллекция'}
+  title={channel ? t('collection.channelTitle') : collection && collection.id ? t('collection.editTitle') : t('collection.newTitle')}
   description={channel
-    ? 'Отметь коллекции, в которых лежит канал. Галочка сохраняется сразу.'
-    : 'Каналы берутся из подписок. Название — до 32 символов.'}
-  closeLabel="Закрыть"
+    ? t('collection.channelDesc')
+    : t('collection.editDesc')}
+  closeLabel={t('common.close')}
   on:close={() => dispatch('close')}
 >
   {#if channel}
     {#if !$collections.length}
-      <p class="hint">Коллекций пока нет. Создай первую в списке каналов.</p>
+      <p class="hint">{t('collection.noCollections')}</p>
     {:else}
       <ul class="picks" id="chanCollList">
         {#each $collections as coll (coll.id)}
@@ -171,11 +172,11 @@
       </ul>
     {/if}
   {:else}
-    <TextField variant="boxed" id="collName" label="Название" bind:value={name} placeholder="Новости" />
+    <TextField variant="boxed" id="collName" label={t('collection.name')} bind:value={name} placeholder={t('collection.namePh')} />
 
     <div class="channels" id="collPick">
       {#if !available.length}
-        <p class="hint">Подписок нет: сперва подпишись на канал в каталоге.</p>
+        <p class="hint">{t('collection.noSubs')}</p>
       {:else}
         <ul>
           {#each available as name (name)}
@@ -196,26 +197,26 @@
     </div>
 
     {#if picked.length}
-      <p class="hint">В коллекции: {picked.map((c) => ($titles && $titles[c]) || c).join(', ')}</p>
+      <p class="hint">{t('collection.inCollection', { list: picked.map((c) => ($titles && $titles[c]) || c).join(', ') })}</p>
     {/if}
   {/if}
 
   {#if problem}
     <div id="collMsg">
-      <Notice tone="danger" title="Не получилось">{problem}</Notice>
+      <Notice tone="danger" title={t('common.somethingWrong')}>{problem}</Notice>
     </div>
   {/if}
 
   <svelte:fragment slot="footer">
     {#if collection && collection.id && !channel}
       <span id="collDelete">
-        <Button variant="danger" on:click={remove} disabled={busy}>Удалить</Button>
+        <Button variant="danger" on:click={remove} disabled={busy}>{t('common.delete')}</Button>
       </span>
     {/if}
-    <Button variant="secondary" on:click={() => dispatch('close')}>Отмена</Button>
+    <Button variant="secondary" on:click={() => dispatch('close')}>{t('common.cancel')}</Button>
     {#if !channel}
       <span id="collSave">
-        <Button class="cta" on:click={save} loading={busy}>Сохранить</Button>
+        <Button class="cta" on:click={save} loading={busy}>{t('common.save')}</Button>
       </span>
     {/if}
   </svelte:fragment>

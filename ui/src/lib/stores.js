@@ -1,5 +1,6 @@
 import { writable, derived, get } from 'svelte/store';
 import { api } from './api.js';
+import { t } from './i18n.js';
 
 /**
  * The state of the profile: the subscriptions, the read marks and the settings.
@@ -201,7 +202,7 @@ export async function saveSettings(patch) {
     return true;
   } catch (err) {
     if (seq === settingsSeq) {
-      syncStatus.set({ message: 'Не удалось сохранить настройки.', retry: false });
+      syncStatus.set({ message: t('store.settingsFail'), retry: false });
     }
     return false;
   }
@@ -249,12 +250,12 @@ export function drainStateOps() {
             setPendingOps(pendingOps().slice(1));
             stateGeneration += 1;
             syncStatus.set({
-              message: 'Не удалось сохранить одно изменение: ' + err.message + ' Очередь продолжит работу.',
+              message: t('store.droppedOp', { msg: err.message }),
               retry: false,
             });
             continue;
           }
-          syncStatus.set({ message: 'Не удалось сохранить изменения. Проверь соединение: попробую снова сам, или нажми «Повторить».', retry: true });
+          syncStatus.set({ message: t('store.queueFail'), retry: true });
           return;
         }
         setPendingOps(pendingOps().slice(1));
@@ -267,7 +268,7 @@ export function drainStateOps() {
     })
     .catch((err) => {
       if (expireSession(err)) return;
-      syncStatus.set({ message: 'Не удалось сохранить изменения. Проверь соединение: попробую снова сам, или нажми «Повторить».', retry: true });
+      syncStatus.set({ message: t('store.queueFail'), retry: true });
     });
   return stateQueue;
 }

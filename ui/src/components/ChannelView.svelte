@@ -10,6 +10,7 @@
   import PostCard from './PostCard.svelte';
   import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
+  import { t } from '../lib/i18n.js';
   import { postKey } from '../lib/format.js';
   import {
     subs,
@@ -103,9 +104,9 @@
     const on = !subscribed;
     setSubscription(channelName, on);
     if (on) {
-      showUndo('Канал «' + channelName + '» добавлен в ленту.', () => setSubscription(channelName, false));
+      showUndo(t('channel.undoAdded', { ch: channelName }), () => setSubscription(channelName, false));
     } else {
-      showUndo('Канал «' + channelName + '» убран из ленты.', () => setSubscription(channelName, true));
+      showUndo(t('channel.undoRemoved', { ch: channelName }), () => setSubscription(channelName, true));
     }
   }
 
@@ -130,7 +131,7 @@
 
 <div class="column ch-page" id="viewChannel">
   {#if !validName}
-    <EmptyState title="Такого канала не бывает" description="Имя канала — от 3 до 32 латинских букв, цифр и подчёркиваний. Проверь ссылку или выбери канал в каталоге." />
+    <EmptyState title={t('channel.invalidTitle')} description={t('channel.invalidDesc')} />
   {:else}
     <!-- По прямой ссылке название приходит с первой страницей канала: до тех пор
          берём его из кэша, а логин остаётся только там, где названия нет нигде. -->
@@ -139,27 +140,25 @@
 
     <div class="ch-actions">
       <span id="chAction">
-        <Button class="cta" on:click={toggle}>{subscribed ? 'Убрать из ленты' : 'Добавить в ленту'}</Button>
+        <Button class="cta" on:click={toggle}>{subscribed ? t('channel.removeFromFeed') : t('channel.addToFeed')}</Button>
       </span>
       <span id="chColl" class="ch-coll">
         {#if subscribed}
           <Button variant="text" size="sm" on:click={() => dispatch('channelCollections', channelName)}>
-            {mine.length ? 'В коллекциях: ' + mine.length : 'В коллекцию'}
+            {mine.length ? t('channel.inCollections', { n: mine.length }) : t('channel.toCollection')}
           </Button>
           <span id="chCollState">
-            {mine.length ? 'В коллекциях: ' + mine.map((c) => c.name).join(', ') : 'Пока ни в одной коллекции'}
+            {mine.length ? t('channel.inCollections', { n: mine.map((c) => c.name).join(', ') }) : t('channel.noCollections')}
           </span>
         {:else}
           <!-- Кнопки нет, пока канал не подписан: сказать об этом лучше, чем
                показать пустое место. -->
-          <span id="chCollState" class="hint">
-            Подпишись на канал — и его можно будет положить в коллекцию.
-          </span>
+          <span id="chCollState" class="hint">{t('channel.subscribeHint')}</span>
         {/if}
       </span>
       <a class="ch-link" id="chTg" href={'https://t.me/' + channelName} target="_blank" rel="noopener">
         <Icon name="external" size={14} />
-        Открыть в Telegram
+        {t('channel.openTg')}
       </a>
     </div>
 
@@ -169,16 +168,16 @@
         <Skeleton class="h-32" />
       </div>
     {:else if failed && !posts.length}
-      <EmptyState title="Не удалось загрузить публикации" description="Попробуй позже.">
+      <EmptyState title={t('channel.failedTitle')} description={t('channel.failedDesc')}>
         <svelte:fragment slot="actions">
-          <Button on:click={() => load(false)}>Попробовать снова</Button>
+          <Button on:click={() => load(false)}>{t('common.retry')}</Button>
         </svelte:fragment>
       </EmptyState>
     {:else if !posts.length}
-      <EmptyState title="Публикаций нет" description="Этот канал пока ничего не опубликовал." />
+      <EmptyState title={t('channel.emptyTitle')} description={t('channel.emptyDesc')} />
     {:else}
       {#if failed}
-        <Notice tone="warning" title="Не удалось загрузить ещё публикаций">Показаны уже загруженные.</Notice>
+        <Notice tone="warning" title={t('channel.failedMore')}>{t('channel.failedMoreText')}</Notice>
       {/if}
       {#each posts as post (postKey(post))}
         <PostCard
@@ -195,11 +194,11 @@
 
       {#if hasMore}
         <Button class="load-more" variant="text" on:click={() => load(true)} loading={loading}>
-          {loading ? 'Загружаю…' : 'Загрузить ещё'}
+          {loading ? t('feed.loadingMore') : t('feed.loadMore')}
         </Button>
       {:else}
         <p class="ch-end">
-          Более старые посты есть в <a href={'https://t.me/' + channelName} target="_blank" rel="noopener">Telegram</a>.
+          {t('channel.endBefore')} <a href={'https://t.me/' + channelName} target="_blank" rel="noopener">{t('channel.endLink')}</a>{t('channel.endAfter')}
         </p>
       {/if}
     {/if}

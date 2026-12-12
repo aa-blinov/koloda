@@ -1,5 +1,6 @@
 // The client of the Koloda API. Every call of the interface goes through here,
 // so the shape of an answer is written down in one place.
+import { translateServerError } from './i18n.js';
 
 async function request(url, options = {}) {
   // signal от вызывающего (отмена устаревшего запроса) и таймаут складываются
@@ -32,7 +33,7 @@ async function request(url, options = {}) {
     });
   } catch (err) {
     if (timedOut) {
-      const error = new Error('Сервис не отвечает вовремя. Попробуй ещё раз.');
+      const error = new Error(translateServerError('Сервис не отвечает вовремя. Попробуй ещё раз.'));
       error.name = 'TimeoutError';
       throw error;
     }
@@ -47,7 +48,7 @@ async function request(url, options = {}) {
     data = null;
   }
   if (!response.ok) {
-    const error = new Error((data && data.error) || 'Сервис не отвечает');
+    const error = new Error(translateServerError((data && data.error) || 'Сервис не отвечает'));
     error.status = response.status;
     error.data = data;
     throw error;

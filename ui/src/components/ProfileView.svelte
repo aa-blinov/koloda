@@ -14,6 +14,7 @@
     session, settings, saveSettings, THEMES, MODES, FONTS, setSubscription,
     subs, reads, collections, applyState, refreshCollections, pullState, clearBrowserState,
   } from '../lib/stores.js';
+  import { lang, setLang, t } from '../lib/i18n.js';
 
   // У палитр кита есть имена: «gruvbox» в списке выглядит как служебный код.
   const THEME_NAMES = {
@@ -25,24 +26,28 @@
     catppuccin: 'Catppuccin',
   };
   const themeOptions = THEMES.map((name) => ({ value: name, label: THEME_NAMES[name] || name }));
-  const modeOptions = [
-    { value: 'dark', label: 'Тёмная' },
-    { value: 'light', label: 'Светлая' },
-    { value: 'auto', label: 'Как в системе' },
+  $: modeOptions = [
+    { value: 'dark', label: t('profile.modeDark') },
+    { value: 'light', label: t('profile.modeLight') },
+    { value: 'auto', label: t('profile.modeAuto') },
   ];
-  const fontOptions = [
-    { value: 'mono', label: 'Моно' },
-    { value: 'sans', label: 'Без засечек' },
-    { value: 'pixel', label: 'Пиксельный' },
+  $: fontOptions = [
+    { value: 'mono', label: t('profile.fontMono') },
+    { value: 'sans', label: t('profile.fontSans') },
+    { value: 'pixel', label: t('profile.fontPixel') },
+  ];
+  const langOptions = [
+    { value: 'ru', label: 'Русский' },
+    { value: 'en', label: 'English' },
   ];
 
-  const keys = [
-    { key: 'j', what: 'следующий пост' },
-    { key: 'k', what: 'предыдущий пост' },
-    { key: 'n', what: 'следующий непрочитанный' },
-    { key: 'u', what: 'отметить прочитанным или наоборот' },
-    { key: '/', what: 'поиск' },
-    { key: '?', what: 'эта справка' },
+  $: keys = [
+    { key: 'j', what: t('profile.keyNext') },
+    { key: 'k', what: t('profile.keyPrev') },
+    { key: 'n', what: t('profile.keyUnread') },
+    { key: 'u', what: t('profile.keyToggleRead') },
+    { key: '/', what: t('profile.keySearch') },
+    { key: '?', what: t('profile.keyHelp') },
   ];
 
   let tab = 'account';
@@ -102,7 +107,7 @@
     busy = true;
     try {
       await api.setEmail(password, email.trim());
-      emailMessage = 'Почта сохранена. Подтверди её по ссылке из письма.';
+      emailMessage = t('profile.emailSaved');
       password = '';
       // Сессия в сторе иначе показывала старую почту до перезагрузки.
       try {
@@ -112,7 +117,7 @@
         // Подсказки обновит следующий вход: сохранение уже прошло.
       }
     } catch (err) {
-      emailProblem = err && err.message ? err.message : 'Не удалось сохранить почту.';
+      emailProblem = err && err.message ? err.message : t('profile.emailSaveFail');
     } finally {
       busy = false;
     }
@@ -148,20 +153,20 @@
     if (tgStarting || tgToken) return;
     tgStarting = true;
     tgProblem = '';
-    tgState = 'Жду подтверждения в Telegram…';
+    tgState = t('profile.tgWaiting');
     try {
       const answer = await api.tgLinkStart();
       if (answer.state === 'done') {
-        tgState = 'Telegram уже подключён';
+        tgState = t('profile.tgAlready');
         await loadTelegram();
         return;
       }
       tgToken = answer.token || '';
       tgQr = answer.qr || '';
-      tgState = 'Открой Telegram и подтверди вход по коду.';
+      tgState = t('profile.tgPrompt');
       poll();
     } catch (err) {
-      tgProblem = err && err.message ? err.message : 'Не удалось начать вход.';
+      tgProblem = err && err.message ? err.message : t('profile.tgStartFail');
       tgState = '';
     } finally {
       tgStarting = false;
@@ -175,20 +180,20 @@
       if (answer.state === 'done') {
         tgToken = '';
         tgQr = '';
-        tgState = 'Готово, Telegram подключён';
+        tgState = t('profile.tgDone');
         await loadTelegram();
         return;
       }
       if (answer.state === 'expired') {
         tgToken = '';
         tgQr = '';
-        tgState = answer.error || 'Ссылка протухла, начни заново';
+        tgState = answer.error || t('profile.tgExpired');
         return;
       }
       if (answer.qr) tgQr = answer.qr;
       if (pollAlive) pollTimer = setTimeout(poll, 1500);
     } catch (err) {
-      tgProblem = err && err.message ? err.message : 'Вход прерван.';
+      tgProblem = err && err.message ? err.message : t('profile.tgPollFail');
       tgState = '';
     }
   }
@@ -215,16 +220,16 @@
         const saved = answer && typeof answer.saved === 'number' ? answer.saved : 0;
         const failedCount = answer && Array.isArray(answer.errors) ? answer.errors.length : 0;
         tgState = saved
-          ? 'Обновлено публикаций: ' + saved + (failedCount ? ', не обновилось каналов: ' + failedCount : '')
+          ? t('profile.tgSyncSaved', { n: saved }) + (failedCount ? t('profile.tgSyncFailedPart', { n: failedCount }) : '')
           : failedCount
-            ? 'Не удалось обновить каналы: ' + failedCount
-            : 'Новых публикаций не нашлось';
+            ? t('profile.tgSyncAllFailed', { n: failedCount })
+            : t('profile.tgSyncNone');
       } else if (action === 'discover') {
         const answer = await api.tgDiscover();
-        tgState = 'Каналов найдено: ' + answer.found;
+        tgState = t('profile.tgFound', { n: answer.found });
       } else if (action === 'unlink') {
         await api.tgUnlink();
-        tgState = 'Telegram отключён';
+        tgState = t('profile.tgUnlinked');
         tgToken = '';
         tgQr = '';
         await loadTelegram();
@@ -232,7 +237,7 @@
       }
       await loadTelegram();
     } catch (err) {
-      tgProblem = err && err.message ? err.message : 'Не получилось.';
+      tgProblem = err && err.message ? err.message : t('profile.tgFail');
     }
   }
 
@@ -270,14 +275,14 @@
       // Сервер мог не взять подписки (профиль не пустой) или часть имён: считаем
       // фактический прирост, а не размер файла.
       const parts = [
-        'добавлено каналов ' + Math.max(0, (answer.subs || []).length - beforeSubs),
-        'отметок ' + Math.max(0, (answer.reads || []).length - beforeReads),
+        t('profile.partChannels', { n: Math.max(0, (answer.subs || []).length - beforeSubs) }),
+        t('profile.partReads', { n: Math.max(0, (answer.reads || []).length - beforeReads) }),
       ];
       const addedCollections = Math.max(0, get(collections).length - beforeCollections);
-      if (addedCollections) parts.push('коллекций ' + addedCollections);
-      backupMessage = 'Загружено: ' + parts.join(', ') + '.';
+      if (addedCollections) parts.push(t('profile.partCollections', { n: addedCollections }));
+      backupMessage = t('profile.backupLoaded', { parts: parts.join(', ') });
     } catch (err) {
-      backupProblem = err && err.message ? err.message : 'Не удалось загрузить файл.';
+      backupProblem = err && err.message ? err.message : t('profile.backupFail');
     } finally {
       dataBusy = false;
     }
@@ -295,12 +300,12 @@
     try {
       const beforeSubs = get(subs).length;
       const names = parseChannelList(await file.text());
-      if (!names.length) throw new Error('В файле нет ссылок на каналы.');
+      if (!names.length) throw new Error(t('profile.listNoLinks'));
       const answer = await api.mergeState({ subs: names, reads: [], collections: [] });
       applyState(answer);
-      listMessage = 'Добавлено каналов: ' + Math.max(0, (answer.subs || []).length - beforeSubs) + '.';
+      listMessage = t('profile.listAdded', { n: Math.max(0, (answer.subs || []).length - beforeSubs) });
     } catch (err) {
-      listProblem = err && err.message ? err.message : 'Не удалось загрузить список.';
+      listProblem = err && err.message ? err.message : t('profile.listFail');
     } finally {
       dataBusy = false;
     }
@@ -312,7 +317,7 @@
     listMessage = '';
     listProblem = '';
     if (!count) {
-      listProblem = 'Публичных каналов пока нет, список пустой.';
+      listProblem = t('profile.listEmpty');
       return;
     }
     const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
@@ -324,23 +329,23 @@
     link.remove();
     // Отзыв — в следующем тике: синхронный revoke в части браузеров рвёт старт загрузки.
     setTimeout(() => URL.revokeObjectURL(url), 0);
-    listMessage = 'Список скачан: каналов ' + count + '.';
+    listMessage = t('profile.listDownloaded', { n: count });
   }
 </script>
 
 <div class="column profile">
-  <h1 class="phone-hidden-title">Профиль</h1>
+  <h1 class="phone-hidden-title">{t('profile.title')}</h1>
 
   <Tabs
     items={[
-      { id: 'account', label: 'Аккаунт' },
+      { id: 'account', label: t('profile.account') },
       { id: 'telegram', label: 'Telegram' },
-      { id: 'data', label: 'Данные' },
-      { id: 'view', label: 'Вид' },
-      { id: 'help', label: 'Справка' },
+      { id: 'data', label: t('profile.data') },
+      { id: 'view', label: t('profile.view') },
+      { id: 'help', label: t('profile.help') },
     ]}
     bind:value={tab}
-    label="Разделы настроек"
+    label={t('profile.tabsLabel')}
   >
     <svelte:fragment slot="panel" let:active>
       {#if active === 'account'}
@@ -349,16 +354,16 @@
           <p class="hint">
             {$session && $session.email
               ? $session.email_verified
-                ? 'Почта подтверждена. Её можно использовать для восстановления пароля.'
-                : 'Подтверди почту по ссылке из письма.'
-              : 'Добавь почту, чтобы восстановить пароль, если забудешь его.'}
+                ? t('profile.hintVerified')
+                : t('profile.hintUnverified')
+              : t('profile.hintNoEmail')}
           </p>
 
           {#if $session && $session.email}
             <!-- Адрес пишем текстом: пустое поле с примером в плейсхолдере
                  выглядело заполненным. -->
             <p class="email-now">
-              <span class="email-now-label">Почта</span>
+              <span class="email-now-label">{t('profile.emailNow')}</span>
               {$session.email}
             </p>
           {/if}
@@ -366,59 +371,56 @@
           <form class="email-form" on:submit|preventDefault={saveEmail}>
             <TextField variant="boxed"
               type="email"
-              label={$session && $session.email ? 'Новая почта' : 'Почта'}
+              label={$session && $session.email ? t('profile.newEmail') : t('profile.email')}
               bind:value={email}
-              placeholder="например, you@example.com"
+              placeholder={t('profile.emailPh')}
               class="form-field"
             />
             <TextField variant="boxed"
               type="password"
-              label="Пароль профиля"
+              label={t('profile.password')}
               bind:value={password}
               autocomplete="current-password"
               class="form-field"
             />
-            <Button class="cta" type="submit" loading={busy}>Сохранить почту</Button>
+            <Button class="cta" type="submit" loading={busy}>{t('profile.saveEmail')}</Button>
           </form>
 
           {#if emailMessage}
-            <Notice tone="success" title="Готово">{emailMessage}</Notice>
+            <Notice tone="success" title={t('catalog.doneTitle')}>{emailMessage}</Notice>
           {/if}
           {#if emailProblem}
-            <Notice tone="danger" title="Не получилось">{emailProblem}</Notice>
+            <Notice tone="danger" title={t('common.somethingWrong')}>{emailProblem}</Notice>
           {/if}
 
           <Separator />
 
-          <h2>Частные каналы</h2>
-          <p class="hint">Вход по QR в Telegram открывает и приватные каналы. Он живёт на отдельной вкладке.</p>
-          <Button variant="text" on:click={() => (tab = 'telegram')}>К Telegram</Button>
+          <h2>{t('profile.privateTitle')}</h2>
+          <p class="hint">{t('profile.privateHint')}</p>
+          <Button variant="text" on:click={() => (tab = 'telegram')}>{t('profile.toTelegram')}</Button>
 
           <Separator />
 
           <Button variant="danger" on:click={askLogout}>
-            {logoutArmed ? 'Точно выйти?' : 'Выйти из профиля'}
+            {logoutArmed ? t('profile.logoutConfirm') : t('profile.logout')}
           </Button>
         </section>
       {:else if active === 'telegram'}
         <section class="panel">
-          <h2>Частные каналы</h2>
+          <h2>{t('profile.privateTitle')}</h2>
           {#if !tgInstalled}
-            <p class="hint">Приватные каналы сейчас недоступны: в образе нет Telethon.</p>
+            <p class="hint">{t('profile.tgNotInstalled')}</p>
           {:else if !tgLinked}
-            <p class="hint">
-              Публичные каналы работают и без этого. Подключишь Telegram — появятся ещё и приватные,
-              где ты участник.
-            </p>
-            <Button on:click={tgStart}>Подключить Telegram</Button>
+            <p class="hint">{t('profile.tgNotLinkedHint')}</p>
+            <Button on:click={tgStart}>{t('profile.tgConnect')}</Button>
           {:else}
             <p class="hint">
-              Твой Telegram подключён{tgTitle ? ': ' + tgTitle : ''}{tgPhone ? ' (' + tgPhone + ')' : ''}.
+              {t('profile.tgLinked')}{tgTitle ? ': ' + tgTitle : ''}{tgPhone ? ' (' + tgPhone + ')' : ''}.
             </p>
             <div class="tg-actions">
-              <Button variant="text" size="sm" on:click={() => tgAction('sync')}>Обновить список</Button>
-              <Button variant="text" size="sm" on:click={() => tgAction('discover')}>Найти каналы</Button>
-              <Button variant="text" size="sm" on:click={() => tgAction('unlink')}>Отключить</Button>
+              <Button variant="text" size="sm" on:click={() => tgAction('sync')}>{t('profile.tgSync')}</Button>
+              <Button variant="text" size="sm" on:click={() => tgAction('discover')}>{t('profile.tgDiscover')}</Button>
+              <Button variant="text" size="sm" on:click={() => tgAction('unlink')}>{t('profile.tgUnlink')}</Button>
             </div>
             {#if tgChannels.length}
               <ul class="tg-list">
@@ -435,11 +437,11 @@
                           await pullState();
                           await loadTelegram();
                         } catch (err) {
-                          tgProblem = err && err.message ? err.message : 'Не получилось изменить подписку.';
+                          tgProblem = err && err.message ? err.message : t('profile.tgSubscribeFail');
                         }
                       }}
                     >
-                      {channel.subscribed ? 'Убрать из ленты' : 'Добавить в ленту'}
+                      {channel.subscribed ? t('channel.removeFromFeed') : t('channel.addToFeed')}
                     </Button>
                   </li>
                 {/each}
@@ -451,57 +453,49 @@
             <p class="hint" role="status">{tgState}</p>
           {/if}
           {#if tgProblem}
-            <Notice tone="danger" title="Не получилось">{tgProblem}</Notice>
+            <Notice tone="danger" title={t('common.somethingWrong')}>{tgProblem}</Notice>
           {/if}
           {#if tgQr}
             <div class="qr">
               {@html tgQr}
-              <Button variant="text" size="sm" on:click={tgCancel}>Отменить</Button>
+              <Button variant="text" size="sm" on:click={tgCancel}>{t('profile.tgCancel')}</Button>
             </div>
           {/if}
 
         </section>
       {:else if active === 'data'}
         <section class="panel">
-          <h2>Резервная копия</h2>
-          <p class="hint">
-            Файл с каналами, коллекциями и отметками о прочитанном: всё, что сервис знает
-            о профиле. На другом устройстве войди в свой профиль и загрузи файл. Лента
-            восстановится.
-          </p>
+          <h2>{t('profile.backupTitle')}</h2>
+          <p class="hint">{t('profile.backupHint')}</p>
           <div class="data-actions">
             <a class="export" href="/api/state/export" download="koloda-lenta.jsonl">
               <Icon name="download" size={14} />
-              Скачать koloda-lenta.jsonl
+              {t('profile.downloadBackup')}
             </a>
-            <Button on:click={() => backupInput.click()} loading={dataBusy}>Загрузить файл</Button>
+            <Button on:click={() => backupInput.click()} loading={dataBusy}>{t('profile.uploadBackup')}</Button>
           </div>
           <input type="file" accept=".jsonl" hidden bind:this={backupInput} on:change={importBackup} />
           {#if backupMessage}
             <p class="hint" role="status">{backupMessage}</p>
           {/if}
           {#if backupProblem}
-            <Notice tone="danger" title="Не получилось">{backupProblem}</Notice>
+            <Notice tone="danger" title={t('common.somethingWrong')}>{backupProblem}</Notice>
           {/if}
 
           <Separator />
 
-          <h2>Список для переноса</h2>
-          <p class="hint">
-            Ссылки на каналы, по одной в строке. Список можно открыть в блокноте, переслать
-            другому человеку или загрузить в другой профиль. Отметки о прочитанном в него
-            не входят: для них есть файл выше.
-          </p>
+          <h2>{t('profile.listTitle')}</h2>
+          <p class="hint">{t('profile.listHint')}</p>
           <div class="data-actions">
-            <Button variant="text" on:click={downloadChannelList}>Скачать список</Button>
-            <Button variant="text" on:click={() => listInput.click()}>Загрузить список</Button>
+            <Button variant="text" on:click={downloadChannelList}>{t('profile.downloadList')}</Button>
+            <Button variant="text" on:click={() => listInput.click()}>{t('profile.uploadList')}</Button>
           </div>
           <input type="file" accept=".txt,text/plain" hidden bind:this={listInput} on:change={importChannelList} />
           {#if listMessage}
             <p class="hint" role="status">{listMessage}</p>
           {/if}
           {#if listProblem}
-            <Notice tone="danger" title="Не получилось">{listProblem}</Notice>
+            <Notice tone="danger" title={t('common.somethingWrong')}>{listProblem}</Notice>
           {/if}
         </section>
       {:else if active === 'view'}
@@ -510,42 +504,50 @@
             <Select
               options={themeOptions}
               value={$settings.theme}
-              label="Палитра"
+              label={t('profile.palette')}
               on:change={(event) => saveSettings({ theme: event.detail.value })}
             />
           </div>
 
-          <h2>Светлота</h2>
+          <h2>{t('profile.modeTitle')}</h2>
           <SegmentedControl
             options={modeOptions}
             value={$settings.mode}
-            label="Светлота"
+            label={t('profile.modeTitle')}
             on:change={(event) => saveSettings({ mode: event.detail.value })}
           />
 
-          <h2>Шрифт</h2>
+          <h2>{t('profile.fontTitle')}</h2>
           <SegmentedControl
             options={fontOptions}
             value={$settings.font}
-            label="Шрифт"
+            label={t('profile.fontTitle')}
             on:change={(event) => saveSettings({ font: event.detail.value })}
+          />
+
+          <h2>{t('profile.langTitle')}</h2>
+          <SegmentedControl
+            options={langOptions}
+            value={$lang}
+            label={t('profile.langTitle')}
+            on:change={(event) => setLang(event.detail.value)}
           />
         </section>
       {:else if active === 'help'}
         <section class="panel">
-          <h2>Клавиши</h2>
-          <p class="hint">Работают, когда курсор не в поле ввода.</p>
+          <h2>{t('profile.keysTitle')}</h2>
+          <p class="hint">{t('profile.keysHint')}</p>
           <DescriptionList
             items={keys.map((item) => ({ term: item.key, description: item.what }))}
             layout="inline"
           />
-          <h2>Что где</h2>
+          <h2>{t('profile.whereTitle')}</h2>
           <DescriptionList
             items={[
-              { term: 'Лента', description: 'Публикации каналов, на которые ты подписан.' },
-              { term: 'Каталог', description: 'Каталог публичных каналов Telegram.' },
-              { term: 'Сохранённое', description: 'Публикации, которые ты сохранил на потом.' },
-              { term: 'Профиль', description: 'Аккаунт, резервная копия, вид и справка.' },
+              { term: t('app.feed'), description: t('profile.whereFeed') },
+              { term: t('app.catalog'), description: t('profile.whereCatalog') },
+              { term: t('app.saved'), description: t('profile.whereSaved') },
+              { term: t('app.profile'), description: t('profile.whereProfile') },
             ]}
             layout="inline"
           />

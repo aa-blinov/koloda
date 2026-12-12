@@ -8,6 +8,7 @@
   import { IconButton, Modal } from '@monos/ui';
 
   import Icon from './Icon.svelte';
+  import { t } from '../lib/i18n.js';
 
   export let items = null;
 
@@ -68,7 +69,7 @@
 
 <Modal
   open={shown}
-  title="Просмотр кадра"
+  title={t('lightbox.title')}
   showClose={false}
   closeOnBackdrop={false}
   class="lb-panel"
@@ -77,7 +78,7 @@
   <div class="stage" on:touchstart|passive={onTouchStart} on:touchend|passive={onTouchEnd}>
     <!-- Пустое место вокруг кадра закрывает просмотр. Кнопка стоит под кадром и
          кнопками, поэтому клик по ним до неё не доходит. -->
-    <button type="button" class="backdrop" tabindex="-1" aria-label="Закрыть просмотр" on:click={close}></button>
+    <button type="button" class="backdrop" tabindex="-1" aria-label={t('lightbox.close')} on:click={close}></button>
 
     {#if frame}
       {#if frame.type === 'video'}
@@ -89,17 +90,17 @@
           preload="metadata"
           playsinline
           src={frame.url}
-          aria-label="Видео из публикации"
+          aria-label={t('lightbox.video')}
         ></video>
       {:else}
-        <img class="frame" src={frame.url} alt="Кадр из публикации" />
+        <img class="frame" src={frame.url} alt={t('lightbox.frameAlt')} />
       {/if}
     {/if}
 
     {#if total > 1}
       <span class="chip prev">
         <IconButton
-          label="Предыдущий кадр"
+          label={t('lightbox.prev')}
           variant="ghost"
           size="lg"
           class="!text-ink hover:!bg-transparent"
@@ -111,7 +112,7 @@
 
       <span class="chip next">
         <IconButton
-          label="Следующий кадр"
+          label={t('lightbox.next')}
           variant="ghost"
           size="lg"
           class="!text-ink hover:!bg-transparent"
@@ -124,7 +125,7 @@
 
     <span class="chip close">
       <IconButton
-        label="Закрыть просмотр"
+        label={t('lightbox.close')}
         variant="ghost"
         size="lg"
         class="!text-ink hover:!bg-transparent"
@@ -134,7 +135,7 @@
       </IconButton>
     </span>
 
-    <span class="count" id="lbN" aria-live="polite">{total > 1 ? `${index + 1} из ${total}` : ''}</span>
+    <span class="count" id="lbN" aria-live="polite">{total > 1 ? t('lightbox.count', { i: index + 1, n: total }) : ''}</span>
   </div>
 </Modal>
 

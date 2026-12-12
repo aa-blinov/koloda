@@ -4,12 +4,14 @@
    * marks are allowed, nothing else.
    */
   import { createEventDispatcher } from 'svelte';
+  import { get } from 'svelte/store';
   import { Button, toast } from '@monos/ui';
 
   import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
   import { when, viewsText, postKey, postLink } from '../lib/format.js';
   import { markRead, markUnread, renewAvatar } from '../lib/stores.js';
+  import { lang, t } from '../lib/i18n.js';
 
   export let post;
   export let read = false;
@@ -19,7 +21,7 @@
   // Верхняя карточка колоды: только она принимает жест и команды кнопок.
   export let front = false;
   // Подпись штампа при жесте влево: в ленте «Сохранить», в сохранённом — убрать.
-  export let leftLabel = 'Сохранить';
+  export let leftLabel = t('post.save');
 
   const dispatch = createEventDispatcher();
 
@@ -44,7 +46,7 @@
 
   function channelLabel() {
     if (title) return title;
-    if (post.channel.startsWith('private:-100')) return 'Приватный канал';
+    if (post.channel.startsWith('private:-100')) return t('post.privateChannel');
     return post.channel;
   }
 
@@ -117,7 +119,7 @@
       } else {
         throw new Error('no clipboard');
       }
-      toast('Ссылка скопирована');
+      toast(t('post.copied'));
     } catch (err) {
       try {
         const area = document.createElement('textarea');
@@ -130,9 +132,9 @@
         const copied = document.execCommand('copy');
         document.body.removeChild(area);
         if (!copied) throw new Error('copy failed');
-        toast('Ссылка скопирована');
+        toast(t('post.copied'));
       } catch (fallbackErr) {
-        window.prompt('Ссылка на публикацию', url);
+        window.prompt(t('post.promptLink'), url);
       }
     }
   }
@@ -241,7 +243,7 @@
   <!-- Штамп с той стороны, которая остаётся на виду: карточка уезжает
        в другую, и надпись была бы за краем экрана. -->
   {#if swiping && swipeX > 8}
-    <span class="stamp stamp-left" style:opacity={Math.min(1, swipeX / 100)}>Прочитано</span>
+    <span class="stamp stamp-left" style:opacity={Math.min(1, swipeX / 100)}>{t('post.stampRead')}</span>
   {:else if swiping && swipeX < -8}
     <span class="stamp stamp-right" style:opacity={Math.min(1, -swipeX / 100)}>{leftLabel}</span>
   {/if}
@@ -250,9 +252,9 @@
          скринридер читает «Не прочитано Pavel Zloi» вместо названия канала. -->
     {#if !read}
       <span class="dot" aria-hidden="true"></span>
-      <span class="sr-only">Не прочитано</span>
+      <span class="sr-only">{t('post.unread')}</span>
     {/if}
-    <button type="button" class="who" title="Показать только этот канал" on:click={openChannel}>
+    <button type="button" class="who" title={t('post.channelTip')} on:click={openChannel}>
       <span class="chan-dot" aria-hidden="true">
         {#if avatar && avatar !== failedAvatar}
           <img src={avatar} alt="" loading="lazy" referrerpolicy="no-referrer"
@@ -273,10 +275,10 @@
       {#if post.views}
         <span class="stat">
           <Icon name="eye" size={14} />
-          {viewsText(post.views)}
+          {viewsText(post.views, get(lang))}
         </span>
       {/if}
-      <time datetime={new Date(post.ts * 1000).toISOString()}>{when(post.ts)}</time>
+      <time datetime={new Date(post.ts * 1000).toISOString()}>{when(post.ts, get(lang))}</time>
     </span>
   </div>
 
@@ -284,7 +286,7 @@
     <p class="orig">
       <Icon name="send" size={14} />
       <span>
-        Переслано от
+        {t('post.forwardedFrom')}
         {#if post.fwd.url}
           <a href={post.fwd.url} target="_blank" rel="noopener">{post.fwd.name || 'Telegram'}</a>
         {:else}
@@ -327,7 +329,7 @@
           {:else}
             <button type="button" class="gal-frame" on:click={() => openLightbox(index)}>
               <img
-                alt="Кадр из публикации"
+                alt={t('post.frameAlt')}
                 loading="lazy"
                 data-src={item.u}
                 on:error={reload}
@@ -344,14 +346,14 @@
   {/if}
 
   {#if post.sticker}
-    <img class="sticker" loading="lazy" src={post.sticker} alt="Стикер из публикации" on:error={reload} />
+    <img class="sticker" loading="lazy" src={post.sticker} alt={t('post.stickerAlt')} on:error={reload} />
   {/if}
 
   {#if post.doc}
     <a class="doc" href={post.doc.url} target="_blank" rel="noopener">
       <Icon name="file" size={20} />
       <span>
-        <span class="nm">{post.doc.title || 'Файл'}</span>
+        <span class="nm">{post.doc.title || t('post.file')}</span>
         {#if post.doc.meta}<span class="mt">{post.doc.meta}</span>{/if}
       </span>
     </a>
@@ -375,7 +377,7 @@
       {#each reactions as reaction}
         <span>
           {#if reaction.emoji}<span>{reaction.emoji}</span>{/if}
-          {viewsText(reaction.count)}
+          {viewsText(reaction.count, get(lang))}
         </span>
       {/each}
     </div>
@@ -383,11 +385,11 @@
 
   <div class="post-actions">
     <Button class="act-save" variant="text" size="sm" on:click={toggleSave} aria-pressed={saved}>
-      {saved ? 'Сохранено' : 'Сохранить'}
+      {saved ? t('post.saved') : t('post.save')}
     </Button>
-    <Button variant="text" size="sm" on:click={share}>Поделиться</Button>
+    <Button variant="text" size="sm" on:click={share}>{t('feed.share')}</Button>
     <Button variant="text" size="sm" on:click={toggleRead}>
-      {read ? 'Отметить непрочитанным' : 'Отметить прочитанным'}
+      {read ? t('post.markUnread') : t('post.markRead')}
     </Button>
   </div>
 </article>

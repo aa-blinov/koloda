@@ -5,12 +5,14 @@
    */
   import { onMount, tick } from 'svelte';
   import { createEventDispatcher } from 'svelte';
+  import { get } from 'svelte/store';
   import { Button, EmptyState, Notice, SegmentedControl, Skeleton, TextField } from '@monos/ui';
 
   import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
   import { searchValue } from '../lib/search.js';
   import { catRu, kfmt } from '../lib/format.js';
+  import { lang, t } from '../lib/i18n.js';
   import { subs, avatars, titles, setSubscription, showUndo, loadAvatars, renewAvatar, expireSession } from '../lib/stores.js';
 
   const dispatch = createEventDispatcher();
@@ -21,10 +23,10 @@
   // Запрос, с которым открылся каталог: чтобы список не грузился дважды.
   export let initialQuery = '';
 
-  const sorts = [
-    { value: 'subs', label: 'По подписчикам' },
-    { value: 'fresh', label: 'По свежести' },
-    { value: 'name', label: 'По названию' },
+  $: sorts = [
+    { value: 'subs', label: t('catalog.sortSubs') },
+    { value: 'fresh', label: t('catalog.sortFresh') },
+    { value: 'name', label: t('catalog.sortName') },
   ];
 
   let query = initialQuery;
@@ -50,7 +52,7 @@
   $: queryKey = query.trim() + '|' + category;
   // Категории по алфавиту: список читают глазами, а не ищут.
   $: sortedCategories = [...categories].sort((a, b) =>
-    catRu(a.name).localeCompare(catRu(b.name), 'ru'));
+    catRu(a.name, $lang).localeCompare(catRu(b.name, $lang), $lang === 'en' ? 'en' : 'ru'));
 
   const compare = {
     subs: (a, b) => (b.subs - a.subs) || a.username.localeCompare(b.username),
@@ -167,15 +169,15 @@
     event.preventDefault();
     if (adding) return;
     linkError = '';
-    linkState = 'Проверяю канал…';
+    linkState = t('catalog.checking');
     const name = link.trim().replace(/^https?:\/\/(www\.)?t\.me\/(s\/)?/, '').replace(/^@/, '').split('/')[0];
     if (!name) {
-      linkError = 'Напиши имя канала или ссылку на него.';
+      linkError = t('catalog.linkEmpty');
       linkState = '';
       return;
     }
     if (!/^[A-Za-z0-9_]{3,32}$/.test(name)) {
-      linkError = 'Неверное имя канала. Проверь ссылку: нужно имя от 3 до 32 символов.';
+      linkError = t('catalog.linkBadName');
       linkState = '';
       return;
     }
@@ -183,11 +185,11 @@
     try {
       const answer = await api.check(name);
       setSubscription(name, true);
-      linkState = 'Канал «' + (answer.title || name) + '» добавлен в ленту.';
+      linkState = t('catalog.added', { name: answer.title || name });
       link = '';
       load(false);
     } catch (err) {
-      linkError = err && err.message ? err.message : 'Канал не найден.';
+      linkError = err && err.message ? err.message : t('catalog.notFound');
       linkState = '';
     } finally {
       adding = false;
@@ -199,11 +201,11 @@
     setSubscription(channel.username, on);
     // Отмена возвращает прежнее состояние: после подписки — отписка, и наоборот.
     if (on) {
-      showUndo('Канал «' + channel.username + '» добавлен в ленту.', () => {
+      showUndo(t('channel.undoAdded', { ch: channel.username }), () => {
         setSubscription(channel.username, false);
       });
     } else {
-      showUndo('Канал «' + channel.username + '» убран из ленты.', () => {
+      showUndo(t('channel.undoRemoved', { ch: channel.username }), () => {
         setSubscription(channel.username, true);
       });
     }
@@ -227,40 +229,37 @@
 <svelte:window on:resize={checkMore} />
 
 <div class="column catalog">
-  <h1 class="phone-hidden-title">Каталог каналов</h1>
-  <p class="catalog-lead">
-    Каталог собран из открытого списка Telegram-каналов. Подпишись на нужные — и их публикации
-    появятся в ленте.
-  </p>
+  <h1 class="phone-hidden-title">{t('catalog.title')}</h1>
+  <p class="catalog-lead">{t('catalog.lead')}</p>
 
   <form class="channel-form" on:submit|preventDefault={addByLink}>
     <TextField variant="boxed"
       id="channelInput"
-      label="Канал по ссылке"
+      label={t('catalog.linkLabel')}
       bind:value={link}
-      placeholder="@канал или t.me/канал"
+      placeholder={t('catalog.linkPh')}
       autocomplete="off"
       class="channel-field"
     />
     <span id="channelAdd">
-      <Button class="cta" type="submit">Добавить по ссылке</Button>
+      <Button class="cta" type="submit">{t('catalog.addByLink')}</Button>
     </span>
   </form>
 
   <div id="channelState" role="status">
   {#if linkState}
-    <Notice tone="success" title="Готово">{linkState}</Notice>
+    <Notice tone="success" title={t('catalog.doneTitle')}>{linkState}</Notice>
   {/if}
   {#if linkError}
-    <Notice tone="danger" title="Не получилось">{linkError}</Notice>
+    <Notice tone="danger" title={t('common.somethingWrong')}>{linkError}</Notice>
   {/if}
   </div>
 
   {#if categoriesFailed}
     <div class="cats-error">
-      <span>Категории не загрузились.</span>
+      <span>{t('catalog.catsFailed')}</span>
       <span id="catRetry">
-        <Button variant="text" size="sm" on:click={loadCategories}>Повторить</Button>
+        <Button variant="text" size="sm" on:click={loadCategories}>{t('app.retrySync')}</Button>
       </span>
     </div>
   {/if}
@@ -273,7 +272,7 @@
         class:more={canMore}
         id="cats"
         role="group"
-        aria-label="Категории"
+        aria-label={t('catalog.catsLabel')}
         bind:this={filtersEl}
         on:scroll={checkMore}
       >
@@ -281,7 +280,7 @@
           type="button"
           class="chip"
           aria-pressed={category === 'all'}
-          on:click={() => pickCategory('all')}>Все</button>
+          on:click={() => pickCategory('all')}>{t('catalog.all')}</button>
         {#each sortedCategories as item (item.slug)}
           <button
             type="button"
@@ -289,14 +288,14 @@
             aria-pressed={category === item.slug}
             on:click={() => pickCategory(item.slug)}
           >
-            {catRu(item.name)}
+            {catRu(item.name, $lang)}
           </button>
         {/each}
       </div>
       {#if categories.length > 12}
         <div class="cats-more">
           <button type="button" class="chip" aria-pressed={allCategories} on:click={() => (allCategories = !allCategories)}>
-            {allCategories ? 'Свернуть' : 'Все категории'}
+            {allCategories ? t('catalog.collapseCats') : t('catalog.moreCats')}
           </button>
         </div>
       {/if}
@@ -304,7 +303,7 @@
   {/if}
 
   <div class="sort-row">
-    <SegmentedControl options={sorts} value={sort} label="Сортировка каталога" on:change={(e) => pickSort(e.detail.value)} />
+    <SegmentedControl options={sorts} value={sort} label={t('catalog.sortLabel')} on:change={(e) => pickSort(e.detail.value)} />
   </div>
 
   {#if loading && !channels.length}
@@ -314,16 +313,16 @@
       <Skeleton height="5rem" />
     </div>
   {:else if failed && !channels.length}
-    <EmptyState title="Каталог недоступен" description="Проверь соединение и попробуй ещё раз.">
+    <EmptyState title={t('catalog.failedTitle')} description={t('catalog.failedDesc')}>
       <svelte:fragment slot="actions">
-        <Button on:click={() => load(false)}>Попробовать снова</Button>
+        <Button on:click={() => load(false)}>{t('common.retry')}</Button>
       </svelte:fragment>
     </EmptyState>
   {:else if !channels.length}
-    <EmptyState title="Ничего не нашлось" description="Измени запрос или выбери категорию." />
+    <EmptyState title={t('catalog.emptyTitle')} description={t('catalog.emptyDesc')} />
   {:else}
     {#if failed}
-      <Notice tone="warning" title="Не удалось загрузить ещё каналы">Уже показанные остались на месте.</Notice>
+      <Notice tone="warning" title={t('catalog.failedMore')}>{t('catalog.failedMoreText')}</Notice>
     {/if}
     {#each channels as channel (channel.username)}
       <article class="channel-entry">
@@ -350,14 +349,14 @@
           </span>
           <span class="channel-copy">
             <span class="channel-name">{channel.name || channel.username}</span>
-            <span class="channel-meta">@{channel.username}{channel.cat ? ' · ' + catRu(channel.cat) : ''}</span>
+            <span class="channel-meta">@{channel.username}{channel.cat ? ' · ' + catRu(channel.cat, $lang) : ''}</span>
             {#if channel.desc}<span class="channel-desc">{channel.desc}</span>{/if}
           </span>
         </button>
         {#if channel.subs}
           <span class="channel-count">
-            {kfmt(channel.subs)}
-            <small>подписчиков</small>
+            {kfmt(channel.subs, $lang)}
+            <small>{t('catalog.subscribers')}</small>
           </span>
         {/if}
         <button
@@ -368,14 +367,14 @@
           on:click={() => toggle(channel)}
         >
           <Icon name={$subs.includes(channel.username) ? 'check' : 'plus'} size={14} />
-          {$subs.includes(channel.username) ? 'Убрать' : 'Добавить'}
+          {$subs.includes(channel.username) ? t('catalog.remove') : t('catalog.add')}
         </button>
       </article>
     {/each}
 
     {#if hasMore}
       <Button class="load-more" variant="text" on:click={() => load(true)} loading={loading}>
-        {loading ? 'Загружаю…' : 'Показать ещё каналы'}
+        {loading ? t('feed.loadingMore') : t('catalog.loadMore')}
       </Button>
     {/if}
   {/if}

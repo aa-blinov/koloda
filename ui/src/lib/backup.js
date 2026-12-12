@@ -1,3 +1,5 @@
+import { t } from './i18n.js';
+
 // Разбор файлов переноса: выгрузка ленты (JSONL) и список каналов (текст).
 // Разбор идёт в браузере, а не на сервере: дальше всё равно идёт уже готовая
 // проверка каналов, отметок и коллекций в /api/state/merge.
@@ -19,7 +21,7 @@ export function parseBackup(text) {
     try {
       record = JSON.parse(line);
     } catch (err) {
-      throw new Error('Строка ' + (i + 1) + ' не разобрана: файл повреждён.');
+      throw new Error(t('backup.damagedLine', { n: i + 1 }));
     }
     if (!record || typeof record !== 'object') continue;
     if (record.type === 'channel' && typeof record.channel === 'string') {

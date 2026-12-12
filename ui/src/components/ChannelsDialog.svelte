@@ -10,6 +10,7 @@
   import { api } from '../lib/api.js';
   import { historyDetail, historyPercent } from '../lib/history.js';
   import { subs, titles, avatars, collections, setSubscription, loadAvatars, renewAvatar } from '../lib/stores.js';
+  import { lang, t } from '../lib/i18n.js';
 
   export let open = false;
 
@@ -104,11 +105,11 @@
       .replace(/^@/, '')
       .split('/')[0];
     if (!name) {
-      linkError = 'Напиши имя канала или ссылку на него.';
+      linkError = t('catalog.linkEmpty');
       return;
     }
     if (!/^[A-Za-z0-9_]{3,32}$/.test(name)) {
-      linkError = 'Неверное имя канала. Проверь ссылку: нужно имя от 3 до 32 символов.';
+      linkError = t('catalog.linkBadName');
       return;
     }
     adding = true;
@@ -116,12 +117,12 @@
       const answer = await api.check(name);
       setSubscription(name, true);
       if (answer && answer.title) titles.set({ ...$titles, [name]: answer.title });
-      linkState = 'Канал «' + (answer.title || name) + '» добавлен в ленту.';
+      linkState = t('catalog.added', { name: answer.title || name });
       link = '';
       loadAvatars([name]);
       await load(); // у нового канала своя строка истории
     } catch (err) {
-      linkError = (err && err.message) || 'Канал не найден.';
+      linkError = (err && err.message) || t('catalog.notFound');
     } finally {
       adding = false;
     }
@@ -143,7 +144,7 @@
       const saved = answer && answer.collection;
       if (saved) dispatch('editCollection', saved);
     } catch (err) {
-      collectionError = (err && err.message) || 'Не удалось создать коллекцию.';
+      collectionError = (err && err.message) || t('channels.createError');
     } finally {
       creating = false;
     }
@@ -159,7 +160,7 @@
       removing = null;
       await refreshCollections();
     } catch (err) {
-      collectionError = (err && err.message) || 'Не удалось удалить коллекцию.';
+      collectionError = (err && err.message) || t('channels.deleteError');
       removing = null;
     } finally {
       deleting = false;
@@ -170,41 +171,41 @@
 <div id="chanList">
 <Modal
   {open}
-  title="Каналы и коллекции"
+  title={t('channels.title')}
   size="lg"
-  closeLabel="Закрыть"
+  closeLabel={t('common.close')}
   on:close={() => dispatch('close')}
 >
   <form class="add" on:submit|preventDefault={addByLink}>
     <TextField
-      label="Канал по ссылке"
+      label={t('channels.linkLabel')}
       bind:value={link}
-      placeholder="@канал или t.me/канал"
+      placeholder={t('channels.linkPh')}
       autocomplete="off"
       variant="boxed"
     />
-    <Button class="cta" type="submit" loading={adding}>Добавить</Button>
+    <Button class="cta" type="submit" loading={adding}>{t('channels.add')}</Button>
   </form>
 
   {#if linkState}
-    <Notice tone="success" title="Готово">{linkState}</Notice>
+    <Notice tone="success" title={t('catalog.doneTitle')}>{linkState}</Notice>
   {/if}
   {#if linkError}
-    <Notice tone="danger" title="Не получилось">{linkError}</Notice>
+    <Notice tone="danger" title={t('common.somethingWrong')}>{linkError}</Notice>
   {/if}
 
   <Separator class="my-6" />
 
   <section class="section">
-    <h3 class="title">Каналы</h3>
-    <p class="hint">Состояние истории: что уже загружено, а что ждёт очереди.</p>
+    <h3 class="title">{t('channels.channels')}</h3>
+    <p class="hint">{t('channels.historyHint')}</p>
 
     {#if loading && !$subs.length}
       <Skeleton class="h-12" />
     {:else if !$subs.length}
       <EmptyState
-        title="Каналов пока нет"
-        description="Открой каталог, выбери нужные, и они появятся здесь."
+        title={t('channels.emptyTitle')}
+        description={t('channels.emptyDesc')}
       />
     {:else}
       <div class="list">
@@ -232,7 +233,7 @@
             <span class="copy">
               <span class="name">{name}</span>
               {#if item && ['loading', 'waiting', 'paused'].includes(item.state)}
-                <span class="state">{historyDetail(item, cap)}</span>
+                <span class="state">{historyDetail(item, cap, $lang)}</span>
               {/if}
             </span>
             {#if item && item.state === 'loading'}
@@ -246,15 +247,15 @@
             type="button"
             class="quiet-btn btn-outline unsub-btn"
             on:click={() => dispatch('unsubscribe', channel)}
-          >Отписаться</button>
+          >{t('channels.unsubscribe')}</button>
           <button
             type="button"
             class="quiet-btn btn-outline"
             on:click={() => dispatch('channelCollections', channel)}
           >
             {collectionCounts.get(channel)
-              ? 'В коллекциях: ' + collectionCounts.get(channel)
-              : 'В коллекцию'}
+              ? t('channel.inCollections', { n: collectionCounts.get(channel) })
+              : t('channel.toCollection')}
           </button>
           </div>
         {/each}
@@ -265,13 +266,13 @@
   <Separator class="my-6" />
 
   <section class="section">
-    <h3 class="title">Коллекции</h3>
-    <p class="hint">Группы каналов из твоих подписок.</p>
+    <h3 class="title">{t('channels.collections')}</h3>
+    <p class="hint">{t('channels.collectionsHint')}</p>
 
     {#if loading && !$collections.length}
       <Skeleton class="h-12" />
     {:else if !$collections.length}
-      <p class="hint">Коллекций пока нет. Создай первую ниже.</p>
+      <p class="hint">{t('channels.noCollections')}</p>
     {:else}
       <div class="list">
         {#each $collections as coll (coll.id)}
@@ -283,11 +284,11 @@
                 on:click={() => dispatch('openCollection', coll.id)}
               >
                 <span class="name">{coll.name}</span>
-                <span class="count">{coll.channels.length ? coll.channels.length : 'нет каналов'}</span>
+                <span class="count">{coll.channels.length ? coll.channels.length : t('channels.noChannels')}</span>
               </button>
               <!-- Правка коллекции — в родителе: там список подписок и галочки. -->
               <IconButton
-                label="Изменить коллекцию {coll.name}"
+                label={t('channels.editLabel', { name: coll.name })}
                 variant="ghost"
                 size="sm"
                 on:click={() => dispatch('editCollection', coll)}
@@ -295,7 +296,7 @@
                 <Icon name="settings" size={16} />
               </IconButton>
               <IconButton
-                label="Удалить коллекцию {coll.name}"
+                label={t('channels.deleteLabel', { name: coll.name })}
                 variant="ghost"
                 size="sm"
                 on:click={() => (removing = coll)}
@@ -316,11 +317,11 @@
 
             {#if removing && removing.id === coll.id}
               <div class="confirm">
-                <span>Удалить коллекцию «{coll.name}»? Каналы останутся в ленте.</span>
+                <span>{t('channels.deleteConfirm', { name: coll.name })}</span>
                 <Button size="sm" variant="danger" loading={deleting} on:click={removeCollection}>
-                  Удалить
+                  {t('common.delete')}
                 </Button>
-                <Button size="sm" variant="secondary" on:click={() => (removing = null)}>Отмена</Button>
+                <Button size="sm" variant="secondary" on:click={() => (removing = null)}>{t('common.cancel')}</Button>
               </div>
             {/if}
           </div>
@@ -329,31 +330,31 @@
     {/if}
 
     {#if !$subs.length}
-      <p class="hint">Подписок нет: сначала подпишись на канал, потом собирай коллекции.</p>
+      <p class="hint">{t('channels.noSubsHint')}</p>
     {/if}
     <form class="coll-new" hidden={!$subs.length} on:submit|preventDefault={createCollection}>
       <TextField
-        label="Новая коллекция"
+        label={t('channels.newCollection')}
         bind:value={collectionName}
-        placeholder="Название"
+        placeholder={t('collection.name')}
         autocomplete="off"
         variant="boxed"
         size="sm"
       />
       <Button class="cta" type="submit" size="sm" loading={creating} disabled={!collectionName.trim()}>
-        Создать
+        {t('channels.create')}
       </Button>
     </form>
 
     {#if collectionError}
       <div id="collListMsg">
-        <Notice tone="danger" title="Не получилось">{collectionError}</Notice>
+        <Notice tone="danger" title={t('common.somethingWrong')}>{collectionError}</Notice>
       </div>
     {/if}
   </section>
 
   <svelte:fragment slot="footer">
-    <Button variant="secondary" on:click={() => dispatch('close')}>Закрыть</Button>
+    <Button variant="secondary" on:click={() => dispatch('close')}>{t('common.close')}</Button>
   </svelte:fragment>
 </Modal>
 </div>

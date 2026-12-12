@@ -5,6 +5,7 @@
    */
   import { onMount, onDestroy, tick } from 'svelte';
   import { createEventDispatcher } from 'svelte';
+  import { get } from 'svelte/store';
   import { fly } from 'svelte/transition';
   import { Button, Chip, EmptyState, IconButton, Notice, Skeleton, Spinner } from '@monos/ui';
 
@@ -33,6 +34,7 @@
     stateReady,
   } from '../lib/stores.js';
   import { feedChannels } from '../lib/feed.js';
+  import { lang, t } from '../lib/i18n.js';
 
   export let feedMode = 'feed';
   // Ключ экрана: оболочка по нему понимает, что место прокрутки можно вернуть.
@@ -119,7 +121,7 @@
   // если сервер его уже отдавал, а не служебный ключ).
   $: filterName = collection
     ? collection.name
-    : $titles[tab] || (tab.startsWith('private:') ? 'Приватный канал' : tab);
+    : $titles[tab] || (tab.startsWith('private:') ? t('post.privateChannel') : tab);
   $: collectionHasChannels =
     Boolean(collection && (collection.channels || []).some((channel) => $subs.includes(channel)));
 
@@ -127,7 +129,7 @@
     const out = [];
     let day = null;
     for (const post of items) {
-      const label = dayLabel(post.ts);
+      const label = dayLabel(post.ts, get(lang));
       if (label !== day) {
         day = label;
         out.push({ day: label, posts: [] });
@@ -198,9 +200,9 @@
       if (answer.titles) titles.set(answer.titles);
       // Один знак ничего не ищет: лента показана без отбора, и об этом сказано.
       searchHint = effectiveQuery
-        ? `По запросу «${effectiveQuery}»: ${answer.posts ? answer.posts.length : 0} постов`
+        ? t('feed.searchHintResults', { q: effectiveQuery, n: answer.posts ? answer.posts.length : 0 })
         : typed.length === 1
-          ? 'Введи хотя бы два символа, чтобы искать.'
+          ? t('feed.searchHintShort')
           : '';
       loadAvatars(posts.map((p) => p.channel));
       await tick();
@@ -304,10 +306,10 @@
     if (saveChanged) setServerSaved(post, wantSaved);
     const text =
       direction === 'right'
-        ? 'Публикация отмечена прочитанной.'
+        ? t('feed.undoRead')
         : wantSaved
-          ? 'Публикация сохранена.'
-          : 'Публикация убрана из сохранённого.';
+          ? t('feed.undoSaved')
+          : t('feed.undoUnsaved');
     showUndo(text, () => {
       if (readChanged) markUnread(key);
       if (saveChanged) setServerSaved(post, was.saved);
@@ -329,30 +331,30 @@
     if (card) card.dispatchEvent(new CustomEvent('deckaction', { detail: direction }));
   }
 
-  $: currentDay = posts.length ? dayLabel(posts[0].ts) : '';
+  $: currentDay = posts.length ? dayLabel(posts[0].ts, $lang) : '';
   // В сохранённом жест влево убирает пост из сохранённого, в ленте — сохраняет.
   $: inSaved = feedMode === 'saved';
-  $: leftLabel = inSaved ? 'Убрать из сохранённого' : 'Сохранить';
+  $: leftLabel = inSaved ? t('feed.unsave') : t('post.save');
   // Пустая колода: то ли всё прочитано, то ли искать нечего.
   // В сохранённом пусто не оттого, что нет каналов: там сохраняют кнопкой.
   $: deckEmptyTitle = query
-    ? 'Ничего не нашлось'
+    ? t('feed.emptyNothing')
     : feedMode === 'saved'
-      ? 'Сохранённых публикаций нет'
+      ? t('feed.emptySaved')
       : collection && !collectionHasChannels
-        ? 'В коллекции пока нет каналов'
+        ? t('feed.emptyCollection')
         : collectionHasChannels || $subs.length
-        ? 'Ты всё прочитал'
-        : 'Пока пусто';
+        ? t('feed.emptyAllRead')
+        : t('feed.emptyNone');
   $: deckEmptyText = query
-    ? 'Измени запрос или выбери канал.'
+    ? t('feed.emptyNothingDesc')
     : feedMode === 'saved'
-      ? 'Публикацию сохраняет кнопка «Сохранить» у поста.'
+      ? t('feed.emptySavedDesc')
       : collection && !collectionHasChannels
-        ? 'Добавь каналы в коллекцию из списка каналов или со страницы канала.'
+        ? t('feed.emptyCollectionDescDeck')
       : $subs.length
-        ? 'Новых публикаций нет. Загляни позже или проверь сейчас.'
-        : 'Добавь канал в каталоге — и публикации появятся здесь.';
+        ? t('feed.emptyAllReadDesc')
+        : t('feed.emptyNoneDesc');
 
   // The next page arrives when the reader comes close to the end of the column.
   let loadMoreSeen = false;
@@ -431,7 +433,7 @@
     const inSavedList = feedMode === 'saved';
     setServerSaved(post, false);
     if (inSavedList) posts = posts.filter((item) => postKey(item) !== key);
-    showUndo('Публикация убрана из сохранённого.', () => {
+    showUndo(t('feed.undoUnsaved'), () => {
       setServerSaved(post, true);
       if (inSavedList) posts = insertAt(posts, index, post);
     });
@@ -573,28 +575,28 @@
       <span class="deck-date">{currentDay}</span>
       <div class="deck-tools">
         {#if filterName}
-          <Chip tone="accent" removable removeLabel="Снять фильтр" on:remove={() => dispatch('tab', '')}>
+          <Chip tone="accent" removable removeLabel={t('app.removeFilter')} on:remove={() => dispatch('tab', '')}>
             {filterName}
           </Chip>
         {/if}
         {#if freshCount}
-          <Button variant="secondary" size="sm" on:click={applyFresh}>Новые публикации: {freshCount}</Button>
+          <Button variant="secondary" size="sm" on:click={applyFresh}>{t('feed.freshNew', { n: freshCount })}</Button>
         {/if}
         {#if feedMode === 'feed'}
           <span id="readToggleDeck" class="read-toggle">
             <Button variant="quiet" size="sm" on:click={toggleReadAll}>
-              {$showRead ? 'Скрыть прочитанные' : 'Показать прочитанные'}
+              {$showRead ? t('app.hideRead') : t('app.showRead')}
             </Button>
           </span>
         {/if}
         {#if feedMode === 'feed'}
           <Button variant="quiet" size="sm" on:click={pullRefresh}>
-            <Icon name="refresh" size={18} />{refreshing ? 'Обновляю' : 'Обновить'}
+            <Icon name="refresh" size={18} />{refreshing ? t('feed.deckRefreshing') : t('common.refresh')}
           </Button>
         {/if}
         <!-- Полный экран: шапка и разделы уходят, карточка занимает экран. Выход — этой же кнопкой. -->
         <Button variant="quiet" size="sm" on:click={() => setImmersive(!$immersive)}>
-          <Icon name={$immersive ? 'collapse' : 'expand'} size={18} />{$immersive ? 'Свернуть' : 'Во весь экран'}
+          <Icon name={$immersive ? 'collapse' : 'expand'} size={18} />{$immersive ? t('feed.deckCollapse') : t('feed.deckFull')}
         </Button>
       </div>
       {#if searchHint}
@@ -602,15 +604,15 @@
       {/if}
       {#if refreshingChannels.length}
         <p class="deck-hint" role="status">
-          Ещё обновляются: {refreshingChannels.join(', ')}. Пока показываю последние загруженные посты.
+          {t('feed.refreshingDeck', { list: refreshingChannels.join(', ') })}
         </p>
       {/if}
     </div>
 
     {#if showDeckHint}
       <p class="deck-gesture-hint" role="status">
-        <span>Вправо: прочитано, влево: сохранить</span>
-        <button type="button" class="deck-hint-close" aria-label="Понятно" on:click={dismissDeckHint}>
+        <span>{t('feed.deckHint')}</span>
+        <button type="button" class="deck-hint-close" aria-label={t('feed.deckHintClose')} on:click={dismissDeckHint}>
           <Icon name="close" size={14} />
         </button>
       </p>
@@ -623,9 +625,9 @@
           <Skeleton height="8rem" />
         </div>
       {:else if failed && !posts.length}
-        <EmptyState title="Не удалось загрузить ленту" description="Проверь соединение и попробуй ещё раз.">
+        <EmptyState title={t('feed.failedTitle')} description={t('feed.failedDesc')}>
           <svelte:fragment slot="actions">
-              <Button on:click={pullRefresh}>Попробовать снова</Button>
+              <Button on:click={pullRefresh}>{t('common.retry')}</Button>
           </svelte:fragment>
         </EmptyState>
       {:else if !posts.length}
@@ -633,11 +635,11 @@
           <svelte:fragment slot="actions">
             {#if !query && feedMode === 'feed'}
               {#if collection && !collectionHasChannels}
-                <Button on:click={() => dispatch('openChannels')}>Добавить каналы</Button>
+                <Button on:click={() => dispatch('openChannels')}>{t('feed.addChannels')}</Button>
               {:else if !collection && !$subs.length}
-                <Button on:click={() => dispatch('openCatalog')}>Открыть каталог</Button>
+                <Button on:click={() => dispatch('openCatalog')}>{t('feed.openCatalog')}</Button>
               {:else}
-                <Button on:click={pullRefresh}>Проверить новые</Button>
+                <Button on:click={pullRefresh}>{t('feed.checkNew')}</Button>
               {/if}
             {/if}
           </svelte:fragment>
@@ -673,11 +675,11 @@
         </button>
         <button type="button" class="deck-btn" on:click={() => deckButton('share')}>
           <span class="deck-ring deck-share"><Icon name="share" size={22} /></span>
-          <span class="deck-label">Поделиться</span>
+          <span class="deck-label">{t('feed.share')}</span>
         </button>
         <button type="button" class="deck-btn" on:click={() => deckButton('right')}>
           <span class="deck-ring deck-read"><Icon name="check" size={26} /></span>
-          <span class="deck-label">Прочитано</span>
+          <span class="deck-label">{t('feed.deckReadBtn')}</span>
         </button>
       </div>
     {/if}
@@ -690,13 +692,13 @@
   style={refreshing || pullHeight ? `height: ${refreshing ? 40 : pullHeight}px` : undefined}
 >
   <Icon name="refresh" />
-  <span>{refreshing ? 'Обновляю…' : 'Потяни, чтобы обновить'}</span>
+  <span>{refreshing ? t('feed.pulling') : t('feed.pullHint')}</span>
 </div>
 
 <div class="column" id="feed">
   {#if feedMode === 'saved'}
-    <h1 class="feed-title">Сохранённые публикации</h1>
-    <p class="fresh">То, что ты отметил «Сохранить». Порядок — по времени сохранения.</p>
+    <h1 class="feed-title">{t('feed.savedTitle')}</h1>
+    <p class="fresh">{t('feed.savedLead')}</p>
   {/if}
 
   {#if feedMode === 'feed'}
@@ -705,13 +707,13 @@
            «Все каналы» не нужно, действие у них одно. Здесь только то, чем
            фильтр снять, и переключатель прочитанного. -->
       {#if filterName}
-        <Chip tone="accent" removable removeLabel="Снять фильтр" on:remove={() => dispatch('tab', '')}>
+        <Chip tone="accent" removable removeLabel={t('app.removeFilter')} on:remove={() => dispatch('tab', '')}>
           {filterName}
         </Chip>
       {/if}
       <span id="readToggle" class="read-toggle">
         <Button variant="text" size="sm" on:click={toggleReadAll}>
-          {$showRead ? 'Скрыть прочитанные' : 'Показать прочитанные'}
+          {$showRead ? t('app.hideRead') : t('app.showRead')}
         </Button>
       </span>
     </div>
@@ -722,13 +724,13 @@
   {/if}
 
   {#if errors.length}
-    <Notice tone="warning" title="Часть каналов не обновилась">
+    <Notice tone="warning" title={t('feed.errorsTitle')}>
       {errors.map((e) => e.channel).join(', ')}
     </Notice>
   {/if}
   {#if refreshingChannels.length}
-    <Notice tone="info" title="Каналы ещё обновляются">
-      {refreshingChannels.join(', ')}. Пока показываю последние загруженные публикации.
+    <Notice tone="info" title={t('feed.refreshingTitle')}>
+      {t('feed.refreshingColumn', { list: refreshingChannels.join(', ') })}
     </Notice>
   {/if}
 
@@ -740,54 +742,35 @@
       <Skeleton height="8rem" />
     </div>
   {:else if failed && !posts.length}
-    <EmptyState title="Не удалось загрузить ленту" description="Проверь соединение и попробуй ещё раз.">
+    <EmptyState title={t('feed.failedTitle')} description={t('feed.failedDesc')}>
       <svelte:fragment slot="actions">
-        <Button on:click={() => load(false)}>Попробовать снова</Button>
+        <Button on:click={() => load(false)}>{t('common.retry')}</Button>
       </svelte:fragment>
     </EmptyState>
   {:else if !posts.length}
-    <EmptyState
-      title={query
-        ? 'Ничего не нашлось'
-        : feedMode === 'saved'
-          ? 'Сохранённых публикаций нет'
-          : collection && !collectionHasChannels
-            ? 'В коллекции пока нет каналов'
-            : $subs.length
-              ? 'Ты всё прочитал'
-              : 'Пока пусто'}
-      description={query
-        ? 'Измени запрос или выбери канал.'
-        : feedMode === 'saved'
-          ? 'Публикацию сохраняет кнопка «Сохранить» у поста.'
-          : collection && !collectionHasChannels
-            ? 'Добавь каналы в коллекцию — из списка каналов или со страницы канала.'
-            : $subs.length
-              ? 'Новых публикаций нет. Загляни позже или проверь сейчас.'
-              : 'Добавь канал в каталоге — и публикации появятся здесь.'}
-    >
+    <EmptyState title={deckEmptyTitle} description={deckEmptyText}>
       <svelte:fragment slot="actions">
         {#if query}
           <!-- Поле поиска в шапке общее с лентой: сбрасываем его там, а не только здесь. -->
-          <Button on:click={() => dispatch('clearSearch')}>Сбросить поиск</Button>
+          <Button on:click={() => dispatch('clearSearch')}>{t('feed.resetSearch')}</Button>
         {:else if feedMode === 'feed' && collection && !collectionHasChannels}
-          <Button on:click={() => dispatch('openChannels')}>Добавить каналы</Button>
+          <Button on:click={() => dispatch('openChannels')}>{t('feed.addChannels')}</Button>
         {:else if feedMode === 'feed' && !collection && !$subs.length}
-          <Button on:click={() => dispatch('openCatalog')}>Открыть каталог</Button>
+          <Button on:click={() => dispatch('openCatalog')}>{t('feed.openCatalog')}</Button>
         {:else if feedMode === 'feed'}
-          <Button on:click={pullRefresh}>Проверить новые</Button>
+          <Button on:click={pullRefresh}>{t('feed.checkNew')}</Button>
         {/if}
       </svelte:fragment>
     </EmptyState>
   {:else}
     {#if failed}
-      <Notice tone="warning" title="Не удалось загрузить ещё публикаций">
-        Уже показанные остались на месте. <Button variant="text" size="sm" on:click={() => load(true)}>Попробовать снова</Button>
+      <Notice tone="warning" title={t('feed.failedMoreTitle')}>
+        {t('feed.failedMoreText')} <Button variant="text" size="sm" on:click={() => load(true)}>{t('common.retry')}</Button>
       </Notice>
     {/if}
     {#if freshCount}
       <div class="fresh-new">
-        <Button variant="secondary" size="sm" on:click={applyFresh}>Новые публикации: {freshCount}</Button>
+        <Button variant="secondary" size="sm" on:click={applyFresh}>{t('feed.freshNew', { n: freshCount })}</Button>
       </div>
     {/if}
     {#each groups as group (group.day)}
@@ -808,13 +791,11 @@
 
     {#if hasMore}
       <Button class="load-more" variant="text" on:click={more} loading={loading}>
-        {loading ? 'Загружаю…' : 'Загрузить ещё'}
+        {loading ? t('feed.loadingMore') : t('feed.loadMore')}
       </Button>
     {:else if posts.length}
       <p class="feed-empty-more">
-        {feedMode === 'saved'
-          ? 'Это все сохранённые публикации.'
-          : 'Это все публикации твоих каналов. Более старые посты каждого канала есть в Telegram.'}
+        {feedMode === 'saved' ? t('feed.endSaved') : t('feed.endAll')}
       </p>
     {/if}
   {/if}

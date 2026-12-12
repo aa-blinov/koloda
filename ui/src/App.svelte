@@ -26,6 +26,7 @@
 
   import Icon from './components/Icon.svelte';
   import { api } from './lib/api.js';
+  import { lang, t } from './lib/i18n.js';
   import { phone } from './lib/layout.js';
   import { searchValue } from './lib/search.js';
   import {
@@ -49,11 +50,12 @@
 
   // Главные экраны. Значение — раздел, а не экран: лента и сохранённое
   // показываются одним и тем же списком.
-  const MAIN = [
-    { value: 'feed', label: 'Лента', icon: 'feed' },
-    { value: 'catalog', label: 'Каталог', icon: 'grid' },
-    { value: 'saved', label: 'Сохранённое', icon: 'bookmark' },
+  $: MAIN = [
+    { value: 'feed', label: t('app.feed'), icon: 'feed' },
+    { value: 'catalog', label: t('app.catalog'), icon: 'grid' },
+    { value: 'saved', label: t('app.saved'), icon: 'bookmark' },
   ];
+  $: currentLang = $lang;
 
   export let view = 'feed';
   export let feedMode = 'feed';
@@ -90,7 +92,13 @@
 
   $: isSub = view === 'channel' || view === 'profile';
   // Заголовок верхней панели на телефоне: название того, что открыто.
-  const TITLES = { feed: 'Лента', saved: 'Сохранённое', catalog: 'Каталог', channel: 'Канал', profile: 'Профиль' };
+  $: TITLES = {
+    feed: t('app.feed'),
+    saved: t('app.saved'),
+    catalog: t('app.catalog'),
+    channel: t('app.channel'),
+    profile: t('app.profile'),
+  };
   $: screenTitle =
     view === 'feed' && feedMode === 'saved'
       ? TITLES.saved
@@ -302,7 +310,7 @@
         session.set(null);
       }
     } catch (err) {
-      bootError = 'Сервис не отвечает. Попробуй позже.';
+      bootError = t('common.serviceDown');
     } finally {
       booting = false;
       bootRunning = false;
@@ -460,7 +468,7 @@
 
 {#if booting}
   <main class="boot">
-    <p class="text-ink-soft text-sm">Загружаю ленту…</p>
+    <p class="text-ink-soft text-sm">{t('common.loading')}</p>
   </main>
 {:else if $session && bootError && !letterLink}
   <!-- Вход прошёл, а состояние не загрузилось: раньше оболочка показывала
@@ -468,22 +476,23 @@
   <main class="boot">
     <div class="boot-failed">
       <p class="text-ink-soft text-sm">{bootError}</p>
-      <Button on:click={boot}>Попробовать снова</Button>
+      <Button on:click={boot}>{t('common.retry')}</Button>
     </div>
   </main>
 {:else if !$session || letterLink}
   <AuthScreen {bootError} signedIn={Boolean($session)} on:done={finishLetter} />
 {:else}
+  {#key currentLang}
   <!-- Боковая панель: на широком экране палец не нужен, места много, и все
        назначения видны сразу и названы. На телефоне её заменяет нижняя
        панель: там до верха экрана тянуться не надо. -->
-  <aside class="side" aria-label="Навигация">
+  <aside class="side" aria-label={t('app.navSide')}>
     <div class="side-brand">
       <Icon name="send" size={20} />
       <span>Колода</span>
     </div>
 
-    <nav class="side-nav" aria-label="Разделы">
+    <nav class="side-nav" aria-label={t('app.navMain')}>
       {#each MAIN as item (item.value)}
         <NavItem
           label={item.label}
@@ -495,11 +504,11 @@
       {/each}
     </nav>
 
-    <nav class="side-foot" aria-label="Ещё">
-      <NavItem label="Каналы и коллекции" on:click={() => (channelsOpen = true)}>
+    <nav class="side-foot" aria-label={t('app.navMore')}>
+      <NavItem label={t('app.channels')} on:click={() => (channelsOpen = true)}>
         <svelte:fragment slot="icon"><Icon name="folder" /></svelte:fragment>
       </NavItem>
-      <NavItem label="Профиль" on:click={openProfile}>
+      <NavItem label={t('app.profile')} on:click={openProfile}>
         <svelte:fragment slot="icon"><Icon name="user" /></svelte:fragment>
       </NavItem>
     </nav>
@@ -518,9 +527,9 @@
         {#if isSub}
           <!-- Подэкран: назад туда, откуда пришли. Кнопка стоит первой:
                иначе заголовок оказывается левее неё и шапка выглядит сломанной. -->
-          <button type="button" class="back" on:click={goBack} aria-label="Назад">
+          <button type="button" class="back" on:click={goBack} aria-label={t('common.back')}>
             <Icon name="back" size={18} />
-            <span>Назад</span>
+            <span>{t('common.back')}</span>
           </button>
         {/if}
 
@@ -538,9 +547,9 @@
             <div id="koloda-search" class="search" class:open={searchOpen}>
               <SearchField
                 bind:value={search}
-                label="Поиск"
-                placeholder={view === 'catalog' ? 'Поиск по каналу' : 'Поиск по постам'}
-                clearLabel="Очистить"
+                label={t('app.search')}
+                placeholder={view === 'catalog' ? t('app.searchChannel') : t('app.searchPosts')}
+                clearLabel={t('app.clearSearch')}
                 on:input={onSearchInput}
                 on:clear={clearSearch}
                 on:keydown={(event) => onSearchKey(event.detail)}
@@ -548,7 +557,7 @@
             </div>
             <span class="search-toggle">
               <IconButton
-                label={searchOpen ? 'Закрыть поиск' : 'Поиск'}
+                label={searchOpen ? t('app.closeSearch') : t('app.search')}
                 variant="ghost"
                 size="lg"
                 on:click={toggleSearch}
@@ -561,7 +570,7 @@
                  шапке им места нет, а на телефоне боковой панели нет. -->
             <div class="head-icons">
               <IconButton
-                label="Каналы и коллекции"
+                label={t('app.channels')}
                 variant="ghost"
                 size="lg"
                 on:click={() => (channelsOpen = true)}
@@ -569,7 +578,7 @@
                 <Icon name="folder" />
               </IconButton>
               <IconButton
-                label="Профиль"
+                label={t('app.profile')}
                 variant="ghost"
                 size="lg"
                 on:click={openProfile}
@@ -585,22 +594,22 @@
             {#if feedMode === 'feed' && view === 'feed'}
               <div class="filters">
                 {#if filterName}
-                  <Chip tone="accent" removable removeLabel="Снять фильтр" on:remove={clearFilter}>
+                  <Chip tone="accent" removable removeLabel={t('app.removeFilter')} on:remove={clearFilter}>
                     {filterName}
                   </Chip>
                 {/if}
                 <Button variant="text" size="sm" on:click={() => setShowRead(!$showRead)}>
-                  {$showRead ? 'Скрыть прочитанные' : 'Показать прочитанные'}
+                  {$showRead ? t('app.hideRead') : t('app.showRead')}
                 </Button>
                 <span class="desktop-refresh">
                   <Button
                     variant="text"
                     size="sm"
                     on:click={() => window.dispatchEvent(new Event('koloda:refresh'))}
-                  >Обновить</Button>
+                  >{t('common.refresh')}</Button>
                 </span>
                 <span class="desktop-refresh">
-                  <Button variant="text" size="sm" on:click={openHelp}>Клавиши</Button>
+                  <Button variant="text" size="sm" on:click={openHelp}>{t('app.keys')}</Button>
                 </span>
               </div>
             {/if}
@@ -612,7 +621,7 @@
         <p class="sync-status" role="status">
           {$syncStatus.message}
           {#if $syncStatus.retry}
-            <button type="button" class="underline" on:click={() => flushPending()}>Повторить</button>
+            <button type="button" class="underline" on:click={() => flushPending()}>{t('app.retrySync')}</button>
           {/if}
         </p>
       {/if}
@@ -620,7 +629,7 @@
       {#if $undo}
         <p class="undo-bar" id="undoBar" role="status">
           {$undo.text}
-          <button type="button" class="underline" on:click={onUndo}>Вернуть</button>
+          <button type="button" class="underline" on:click={onUndo}>{t('app.undo')}</button>
         </p>
       {/if}
     </header>
@@ -630,7 +639,7 @@
          зря. Место прокрутки каждого экрана запоминается, чтобы возврат
          в ленту не терял читателя. -->
     {#if view === 'feed'}
-      <section class="screen" aria-label="Лента">
+      <section class="screen" aria-label={t('app.feed')}>
         <div
           class="screen-in"
           class:anim-1={anim % 2 === 0}
@@ -663,7 +672,7 @@
         </div>
       </section>
     {:else if view === 'catalog'}
-      <section class="screen" aria-label="Каталог">
+      <section class="screen" aria-label={t('app.catalog')}>
         <div
           class="screen-in"
           class:anim-1={anim % 2 === 0}
@@ -679,7 +688,7 @@
         </div>
       </section>
     {:else if view === 'channel'}
-      <section class="screen" aria-label="Канал">
+      <section class="screen" aria-label={t('app.channel')}>
         <div
           class="screen-in"
           class:anim-1={anim % 2 === 0}
@@ -703,7 +712,7 @@
         </div>
       </section>
     {:else if view === 'profile'}
-      <section class="screen" aria-label="Профиль">
+      <section class="screen" aria-label={t('app.profile')}>
         <div
           class="screen-in"
           class:anim-1={anim % 2 === 0}
@@ -719,7 +728,7 @@
 
   <!-- Нижняя панель: на телефоне главные экраны должны быть под пальцем,
        и на подэкранах её сменяет стрелка «назад» в шапке. -->
-  <nav class="tabs" class:hidden={isSub} class:immersive={$phone && view === 'feed' && $immersive} aria-label="Разделы">
+  <nav class="tabs" class:hidden={isSub} class:immersive={$phone && view === 'feed' && $immersive} aria-label={t('app.navMain')}>
     {#each MAIN as item (item.value)}
       <button
         type="button"
@@ -782,7 +791,8 @@
 
   <Lightbox items={lightbox} on:close={() => (lightbox = null)} />
 
-  <Toaster position="bottom-right" dismissLabel="Закрыть" />
+  <Toaster position="bottom-right" dismissLabel={t('common.close')} />
+  {/key}
 {/if}
 
 <style>
