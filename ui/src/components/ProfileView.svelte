@@ -383,7 +383,7 @@
               showLabel={t('auth.showPassword')}
               class="form-field"
             />
-            <Button class="cta" type="submit" loading={busy}>{t('profile.saveEmail')}</Button>
+            <Button class="cta" type="submit" size="lg" loading={busy}>{t('profile.saveEmail')}</Button>
           </form>
 
           {#if emailMessage}
@@ -397,11 +397,11 @@
 
           <h2>{t('profile.privateTitle')}</h2>
           <p class="hint">{t('profile.privateHint')}</p>
-          <Button variant="text" on:click={() => (tab = 'telegram')}>{t('profile.toTelegram')}</Button>
+          <Button variant="text" size="lg" class="px-0" on:click={() => (tab = 'telegram')}>{t('profile.toTelegram')}</Button>
 
           <Separator />
 
-          <Button variant="danger" on:click={askLogout}>
+          <Button variant="danger" size="lg" on:click={askLogout}>
             {logoutArmed ? t('profile.logoutConfirm') : t('profile.logout')}
           </Button>
         </section>
