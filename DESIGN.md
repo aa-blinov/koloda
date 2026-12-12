@@ -199,7 +199,7 @@ test and recomputing the numbers quoted in the README.
 **Body face:** Medeo Mono.
 **Pixel face:** Medeo Pixel, for the profile that asks for it (the kit's face).
 
-The faces come from the Monos kit (monos-ui 3.5.3), which bundles them in the
+The faces come from the Monos kit (monos-ui 3.6.0), which bundles them in the
 build and serves them from the address of the service itself. The stack behind
 each face is the kit's own. The profile can switch the interface to the pixel
 face, and the reading face follows it. The server accepts three names for the

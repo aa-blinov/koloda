@@ -33,7 +33,7 @@ All notable changes to koloda. Versions are ordered newest first.
   three-page pool instead of re-sorting the loaded page: "По свежести" now
   means the freshest of the pool, not of the first forty the API happened
   to return.
-- The interface kit is monos-ui 3.5.3 (was 1.5.1). The faces are now Medeo
+- The interface kit is monos-ui 3.6.0 (was 1.5.1). The faces are now Medeo
   Mono, Medeo Sans and Medeo Pixel: there is no serif face anymore, and a
   profile saved with `serif` reads as `pixel`. The server serves the pixel
   face's `.woff` file, which the asset type table did not know.

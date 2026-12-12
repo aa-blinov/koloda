@@ -13,7 +13,7 @@
    *   history, and the hash follows the screen.
    */
   import { onMount, tick } from 'svelte';
-  import { NavItem, BottomNav, Button, Chip, IconButton, SearchField, Toaster } from '@monos/ui';
+  import { NavItem, BackButton, BottomNav, Button, Chip, IconButton, SearchField, Toaster } from '@monos/ui';
 
   import AuthScreen from './components/AuthScreen.svelte';
   import FeedView from './components/FeedView.svelte';
@@ -556,10 +556,7 @@
         {#if isSub}
           <!-- Подэкран: назад туда, откуда пришли. Кнопка стоит первой:
                иначе заголовок оказывается левее неё и шапка выглядит сломанной. -->
-          <button type="button" class="back" on:click={goBack} aria-label={t('common.back')}>
-            <Icon name="back" size={18} />
-            <span>{t('common.back')}</span>
-          </button>
+          <BackButton label={t('common.back')} on:click={goBack} />
         {/if}
 
         <!-- Заголовок экрана, как в верхней панели Material 3: название слева, без логотипа.
@@ -893,27 +890,6 @@
     letter-spacing: -0.01em;
   }
 
-  .back {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--ui-space-tight);
-    min-height: 44px;
-    padding: 0 var(--ui-space-base) 0 var(--ui-space-tight);
-    background: none;
-    border: 0;
-    border-radius: var(--ui-radius);
-    color: var(--ui-ink);
-    font: inherit;
-    font-size: 13px;
-    cursor: pointer;
-  }
-
-  @media (hover: hover) {
-    .back:hover {
-      background: color-mix(in srgb, var(--ui-ink) 8%, transparent);
-    }
-  }
-
   .search {
     flex: 1 1 220px;
     min-width: 0;
@@ -1107,12 +1083,6 @@
 
     .bar {
       padding-bottom: var(--ui-space-tight);
-    }
-
-    /* Кнопка «Назад» задаёт свою высоту в базовом стиле: здесь перебиваем её
-       на палец, в том же блоке и с той же специфичностью. */
-    .back {
-      min-height: 48px;
     }
 
     /* Полноэкранный телефон: шапка не должна уйти под часы и вырез. */
