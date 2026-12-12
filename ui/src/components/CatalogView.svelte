@@ -431,8 +431,9 @@
     min-width: 0;
   }
 
-  /* Категории и «Все категории» стоят в одной строке. На ПК ряд прокручивается
-     вбок, а кнопка остаётся на месте справа. На телефоне кнопка под рядом. */
+  /* Категории и «Все категории» стоят в одной строке. На ПК ряд переносится
+     в несколько строк — места хватает, прокрутка вбок не нужна. На телефоне
+     ряд прокручивается вбок, а кнопка раскрывает его под рядом. */
   .cats-row {
     display: block;
   }
@@ -453,20 +454,20 @@
   }
 
   @media (min-width: 901px) and (pointer: fine) {
-    .cats-row {
-      display: flex;
-      align-items: flex-start;
-      gap: var(--ui-space-base);
+    .cats-row .filters {
+      flex-wrap: wrap;
+      overflow-x: visible;
+      margin-bottom: var(--ui-space-base);
     }
 
-    .cats-row .filters {
-      flex: 1 1 auto;
-      min-width: 0;
-      margin-bottom: 0;
+    /* Затухание края — признак прокрутки, а её здесь нет. */
+    .cats-row .filters.more {
+      -webkit-mask-image: none;
+      mask-image: none;
     }
 
     .cats-row .cats-more {
-      flex: 0 0 auto;
+      display: none;
     }
   }
 
