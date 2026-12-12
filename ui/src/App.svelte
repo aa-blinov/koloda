@@ -23,6 +23,7 @@
   import ChannelsDialog from './components/ChannelsDialog.svelte';
   import CollectionDialog from './components/CollectionDialog.svelte';
   import Lightbox from './components/Lightbox.svelte';
+  import Onboarding from './components/Onboarding.svelte';
 
   import Icon from './components/Icon.svelte';
   import { api } from './lib/api.js';
@@ -289,6 +290,28 @@
   }
 
   let bootRunning = false;
+
+  // Онбординг: один раз на устройство, пока подписок нет. Защёлка
+  // onboardingOpen держит мастер открытым, даже когда выбранные каналы
+  // уже подтянулись в стор из очереди.
+  let onboarded = false;
+  try {
+    onboarded = localStorage.getItem('koloda.onboarded') === '1';
+  } catch (err) {
+    onboarded = false;
+  }
+  let onboardingOpen = false;
+  $: if ($session && $stateReady && !$subs.length && !onboarded) onboardingOpen = true;
+
+  function finishOnboarding() {
+    onboarded = true;
+    onboardingOpen = false;
+    try {
+      localStorage.setItem('koloda.onboarded', '1');
+    } catch (err) {
+      // Частное окно: мастер вернётся в следующий раз, и вреда от этого нет.
+    }
+  }
 
   async function boot() {
     // Повторный boot, пока первый ещё идёт (ссылка из письма в момент загрузки),
@@ -788,6 +811,8 @@
       collectionChannel = '';
     }}
   />
+
+  <Onboarding open={onboardingOpen && !onboarded} on:done={finishOnboarding} on:skip={finishOnboarding} />
 
   <Lightbox items={lightbox} on:close={() => (lightbox = null)} />
 

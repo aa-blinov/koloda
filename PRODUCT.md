@@ -226,6 +226,10 @@ Deliberately not true, and worth knowing before a change:
   last minute.
 - An empty feed has one direct action: "Open catalog" when there are no
   subscriptions, or "Add channels" when the selected collection is empty.
+  A profile with no subscriptions at all first sees a three-step onboarding
+  once per device: welcome, pick channels from the catalog suggestions, and
+  the three things worth knowing (read marks, collections, the phone deck).
+  Any step can be skipped, and picking channels subscribes right away.
 - A channel that the server has not read yet when the feed opens is asked for
   again by the page, up to three times, four seconds apart, so its posts arrive
   without a reload. Once it is read, the feed stops asking.
