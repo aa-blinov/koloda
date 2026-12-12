@@ -36,10 +36,18 @@
   }
   .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--fg); text-decoration: none; font-weight: 700; font-size: 19px; }
   .brand svg { color: var(--acc); }
+  nav.site { display: flex; align-items: center; flex-wrap: wrap; }
   nav.site a { color: var(--dim); text-decoration: none; margin-left: 24px; font-size: 14px; }
   nav.site a:hover { color: var(--fg); }
+  .lang-switch { display: inline-flex; margin-left: 24px; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .lang-switch button {
+    font: inherit; font-size: 12.5px; font-weight: 700; letter-spacing: 0.04em;
+    padding: 6px 14px; border: 0; background: transparent; color: var(--dim); cursor: pointer;
+  }
+  .lang-switch button[aria-pressed="true"] { background: var(--fg); color: var(--acc-ink); }
   .hero { text-align: center; padding: 72px 0 24px; }
   .hero h1 { font-size: clamp(30px, 5vw, 48px); line-height: 1.15; margin: 0 0 18px; letter-spacing: -0.01em; }
+  .hero h1 span { display: block; }
   .hero p.lead { color: var(--dim); max-width: 640px; margin: 0 auto 32px; font-size: 17px; }
   .cta-row { display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
   .btn {
@@ -59,7 +67,7 @@
   figure.shot figcaption, .gallery figcaption { color: var(--dim); font-size: 13px; text-align: center; margin-top: 10px; }
   section.block { padding: 64px 0 0; }
   section.block h2 { font-size: 26px; margin: 0 0 8px; }
-  section.block .sub { color: var(--dim); margin: 0 0 32px; max-width: 620px; }
+  section.block .sub { color: var(--dim); margin: 0 0 32px; max-width: 640px; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
   .card svg { color: var(--acc); margin-bottom: 12px; }
@@ -87,113 +95,91 @@
       Колода
     </a>
     <nav class="site" aria-label="Site">
-      <a href="#features">Features</a>
-      <a href="#screens">Screens</a>
-      <a href="#start">Quick start</a>
+      <a href="#features" data-i18n="nav.features">Features</a>
+      <a href="#screens" data-i18n="nav.screens">Screens</a>
+      <a href="#start" data-i18n="nav.start">Quick start</a>
       <a href="https://github.com/aa-blinov/koloda">GitHub</a>
+      <span class="lang-switch" role="group" aria-label="Language">
+        <button type="button" data-lang="ru" aria-pressed="false">RU</button>
+        <button type="button" data-lang="en" aria-pressed="true">EN</button>
+      </span>
     </nav>
   </header>
 
   <main>
     <div class="hero">
-      <h1>All your Telegram channels,<br>one quiet feed</h1>
-      <p class="lead">Koloda collects public Telegram channels into a single feed and
-        reads them in your own reader. No Telegram account is needed: the service
-        reads the public preview pages Telegram serves to anyone. Every profile
-        keeps its own subscriptions, read marks and theme.</p>
+      <h1><span data-i18n="hero.title1">All your Telegram channels,</span><span data-i18n="hero.title2">one quiet feed</span></h1>
+      <p class="lead" data-i18n="hero.lead">Koloda collects public Telegram channels into a single feed and reads them in your own reader. No Telegram account is needed: the service reads the public preview pages Telegram serves to anyone. Every profile keeps its own subscriptions, read marks and theme.</p>
       <div class="cta-row">
-        <a class="btn primary" href="https://github.com/aa-blinov/koloda">Open on GitHub</a>
-        <a class="btn ghost" href="#start">Run it yourself</a>
+        <a class="btn primary" href="https://github.com/aa-blinov/koloda" data-i18n="hero.cta1">Open on GitHub</a>
+        <a class="btn ghost" href="#start" data-i18n="hero.cta2">Run it yourself</a>
       </div>
       <figure class="shot">
-        <img src="lenta.png" alt="The Koloda feed: posts from several channels in one column" width="1280" height="860">
-        <figcaption>The feed on a wide screen: search top right, filters under it, posts in time order.</figcaption>
+        <img src="en-lenta.png" data-set data-ru="lenta.png" data-en="en-lenta.png" alt="The Koloda feed: posts from several channels in one column" width="1280" height="860">
+        <figcaption data-i18n="hero.caption">The feed on a wide screen: search top right, filters under it, posts in time order.</figcaption>
       </figure>
     </div>
 
     <section class="block" id="features">
-      <h2>Why Koloda</h2>
-      <p class="sub">One process, one SQLite file, one Docker image. It runs on a laptop
-        or a home server and serves the same interface to every device.</p>
+      <h2 data-i18n="features.title">Why Koloda</h2>
+      <p class="sub" data-i18n="features.sub">One process, one SQLite file, one Docker image. It runs on a laptop or a home server and serves the same interface to every device.</p>
       <div class="cards">
         <article class="card">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M21 3L10.5 13.5M21 3l-6.8 18-3.7-7.5L3 9.8 21 3z"/></svg>
-          <h3>No Telegram account</h3>
-          <p>Public channels are read from the open preview pages. A Telegram login is
-            only needed for private channels, and it stays optional.</p>
+          <h3 data-i18n="card1.title">No Telegram account</h3>
+          <p data-i18n="card1.text">Public channels are read from the open preview pages. A Telegram login is only needed for private channels, and it stays optional.</p>
         </article>
         <article class="card">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-          <h3>Your list, your marks</h3>
-          <p>Subscriptions, collections, saved posts and read marks belong to the
-            profile on the server, so the feed is the same from every device.</p>
+          <h3 data-i18n="card2.title">Your list, your marks</h3>
+          <p data-i18n="card2.text">Subscriptions, collections, saved posts and read marks belong to the profile on the server, so the feed is the same from every device.</p>
         </article>
         <article class="card">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2" stroke-linecap="round"/></svg>
-          <h3>A deck on the phone</h3>
-          <p>On a phone the feed is a deck of cards: swipe right to mark read, left to
-            save, with round buttons doing the same for anyone who skips gestures.</p>
+          <h3 data-i18n="card3.title">A deck on the phone</h3>
+          <p data-i18n="card3.text">On a phone the feed is a deck of cards: swipe right to mark read, left to save, with round buttons doing the same for anyone who skips gestures.</p>
         </article>
       </div>
     </section>
 
     <section class="block" id="screens">
-      <h2>Screens</h2>
-      <p class="sub">The interface is in Russian. The same three sections stand in a
-        sidebar on a wide screen and in a bottom bar on a phone.</p>
+      <h2 data-i18n="screens.title">Screens</h2>
+      <p class="sub" data-i18n="screens.sub">The interface follows your browser language, Russian or English. The same three sections stand in a sidebar on a wide screen and in a bottom bar on a phone.</p>
       <div class="gallery">
         <figure>
-          <img src="katalog.png" alt="The catalog of channels with search and categories" width="1280" height="860" loading="lazy">
-          <figcaption>Catalog: pick channels from the open list, or add by link.</figcaption>
+          <img src="en-katalog.png" data-set data-ru="katalog.png" data-en="en-katalog.png" alt="The catalog of channels with search and categories" width="1280" height="860" loading="lazy">
+          <figcaption data-i18n="screens.cap1">Catalog: pick channels from the open list, or add by link.</figcaption>
         </figure>
         <figure>
-          <img src="prosmotr.png" alt="A channel page with its latest posts" width="1280" height="860" loading="lazy">
-          <figcaption>A channel page: the same card as in the feed, the same marks.</figcaption>
+          <img src="en-prosmotr.png" data-set data-ru="prosmotr.png" data-en="en-prosmotr.png" alt="A channel page with its latest posts" width="1280" height="860" loading="lazy">
+          <figcaption data-i18n="screens.cap2">A channel page: the same card as in the feed, the same marks.</figcaption>
         </figure>
         <figure>
-          <img src="mobile.png" alt="The feed deck on a phone" width="420" height="900" loading="lazy">
-          <figcaption>Phone deck: one card at a time, no page scroll.</figcaption>
-        </figure>
-      </div>
-      <h3 style="margin:40px 0 16px;font-size:19px">English interface</h3>
-      <p class="sub">The interface follows the browser language, Russian or English,
-        and can be switched in the profile.</p>
-      <div class="gallery">
-        <figure>
-          <img src="en-lenta.png" alt="The feed in English" width="1280" height="860" loading="lazy">
-          <figcaption>Feed in English: same column, same marks.</figcaption>
-        </figure>
-        <figure>
-          <img src="en-katalog.png" alt="The catalog in English" width="1280" height="860" loading="lazy">
-          <figcaption>Catalog in English.</figcaption>
-        </figure>
-        <figure>
-          <img src="en-mobile.png" alt="The phone deck in English" width="420" height="900" loading="lazy">
-          <figcaption>Phone deck in English, with the gesture hint on first run.</figcaption>
+          <img src="en-mobile.png" data-set data-ru="mobile.png" data-en="en-mobile.png" alt="The feed deck on a phone" width="420" height="900" loading="lazy">
+          <figcaption data-i18n="screens.cap3">Phone deck: one card at a time, no page scroll.</figcaption>
         </figure>
       </div>
     </section>
 
     <section class="block" id="start">
-      <h2>Quick start</h2>
-      <p class="sub">Python 3.12 and Docker. Mail is needed for registration: a profile
-        is activated after you follow the link in the letter.</p>
-      <pre class="start"><code><span class="c"># with Docker</span>
-git clone https://github.com/aa-blinov/koloda.git && cd koloda
+      <h2 data-i18n="start.title">Quick start</h2>
+      <p class="sub" data-i18n="start.sub">Python 3.12 and Docker. Mail is needed for registration: a profile is activated after you follow the link in the letter.</p>
+      <pre class="start"><code data-i18n-html="start.code"><span class="c"># with Docker</span>
+git clone https://github.com/aa-blinov/koloda.git &amp;&amp; cd koloda
 cp .env.example .env     <span class="c"># fill in the SMTP settings</span>
 docker compose up -d
 
 <span class="c"># or without Docker, on an empty local database</span>
 python3 app.py 8090</code></pre>
-      <p class="sub" style="margin-top:16px">Then open
-        <a href="http://127.0.0.1:8090">http://127.0.0.1:8090</a>, create a profile
-        and add channels from the catalog.</p>
+      <p class="sub" style="margin-top:16px"><span data-i18n="start.then">Then open</span>
+        <a href="http://127.0.0.1:8090">http://127.0.0.1:8090</a>,
+        <span data-i18n="start.after">create a profile and add channels from the catalog.</span></p>
     </section>
   </main>
 
   <footer class="site">
     <div class="wrap" style="padding:0">
-      <span>Koloda — a reader for public Telegram channels. MIT licence.</span>
+      <span data-i18n="footer.text">Koloda — a reader for public Telegram channels. MIT licence.</span>
       <span>
         <a href="https://github.com/aa-blinov/koloda">GitHub</a> ·
         <a href="https://github.com/aa-blinov/koloda/blob/master/README.md">README</a> ·
@@ -202,5 +188,97 @@ python3 app.py 8090</code></pre>
     </div>
   </footer>
 </div>
+<script>
+  var dict = {
+    en: {
+      title: "Koloda — one feed for your Telegram channels",
+      meta: "Koloda collects public Telegram channels into one feed you read in your own reader. No Telegram account needed.",
+      "nav.features": "Features", "nav.screens": "Screens", "nav.start": "Quick start",
+      "hero.title1": "All your Telegram channels,", "hero.title2": "one quiet feed",
+      "hero.lead": "Koloda collects public Telegram channels into a single feed and reads them in your own reader. No Telegram account is needed: the service reads the public preview pages Telegram serves to anyone. Every profile keeps its own subscriptions, read marks and theme.",
+      "hero.cta1": "Open on GitHub", "hero.cta2": "Run it yourself",
+      "hero.caption": "The feed on a wide screen: search top right, filters under it, posts in time order.",
+      "features.title": "Why Koloda",
+      "features.sub": "One process, one SQLite file, one Docker image. It runs on a laptop or a home server and serves the same interface to every device.",
+      "card1.title": "No Telegram account",
+      "card1.text": "Public channels are read from the open preview pages. A Telegram login is only needed for private channels, and it stays optional.",
+      "card2.title": "Your list, your marks",
+      "card2.text": "Subscriptions, collections, saved posts and read marks belong to the profile on the server, so the feed is the same from every device.",
+      "card3.title": "A deck on the phone",
+      "card3.text": "On a phone the feed is a deck of cards: swipe right to mark read, left to save, with round buttons doing the same for anyone who skips gestures.",
+      "screens.title": "Screens",
+      "screens.sub": "The interface follows your browser language, Russian or English. The same three sections stand in a sidebar on a wide screen and in a bottom bar on a phone.",
+      "screens.cap1": "Catalog: pick channels from the open list, or add by link.",
+      "screens.cap2": "A channel page: the same card as in the feed, the same marks.",
+      "screens.cap3": "Phone deck: one card at a time, no page scroll.",
+      "start.title": "Quick start",
+      "start.sub": "Python 3.12 and Docker. Mail is needed for registration: a profile is activated after you follow the link in the letter.",
+      "start.code": "<span class=\"c\"># with Docker</span>\ngit clone https://github.com/aa-blinov/koloda.git && cd koloda\ncp .env.example .env     <span class=\"c\"># fill in the SMTP settings</span>\ndocker compose up -d\n\n<span class=\"c\"># or without Docker, on an empty local database</span>\npython3 app.py 8090",
+      "start.then": "Then open", "start.after": "create a profile and add channels from the catalog.",
+      "footer.text": "Koloda — a reader for public Telegram channels. MIT licence."
+    },
+    ru: {
+      title: "Колода — все твои Telegram-каналы в одной ленте",
+      meta: "Колода собирает публичные Telegram-каналы в одну ленту, которую читают в собственном ридере. Аккаунт Telegram не нужен.",
+      "nav.features": "Возможности", "nav.screens": "Экраны", "nav.start": "Быстрый старт",
+      "hero.title1": "Все твои Telegram-каналы", "hero.title2": "в одной тихой ленте",
+      "hero.lead": "Колода собирает публичные Telegram-каналы в одну ленту и читает её в собственном ридере. Аккаунт Telegram не нужен: сервис читает публичные страницы превью, которые Telegram отдаёт всем. У каждого профиля свои подписки, отметки и тема.",
+      "hero.cta1": "Открыть на GitHub", "hero.cta2": "Запустить у себя",
+      "hero.caption": "Лента на широком экране: поиск в правом верхнем углу, под ним фильтры, посты по времени.",
+      "features.title": "Зачем Колода",
+      "features.sub": "Один процесс, один файл SQLite, один образ Docker. Работает на ноутбуке или домашнем сервере и отдаёт один и тот же интерфейс на каждое устройство.",
+      "card1.title": "Без аккаунта Telegram",
+      "card1.text": "Публичные каналы читаются по открытым страницам превью. Вход в Telegram нужен только для приватных каналов и остаётся необязательным.",
+      "card2.title": "Твой список, твои отметки",
+      "card2.text": "Подписки, коллекции, сохранённое и отметки о прочитанном хранятся у профиля на сервере, поэтому лента одинакова с каждого устройства.",
+      "card3.title": "Колода на телефоне",
+      "card3.text": "На телефоне лента — колода карт: свайп вправо отмечает прочитанным, влево сохраняет, а круглые кнопки делают то же без жестов.",
+      "screens.title": "Экраны",
+      "screens.sub": "Интерфейс следует за языком браузера: русский или английский. Те же три раздела стоят в боковой панели на широком экране и в нижней панели на телефоне.",
+      "screens.cap1": "Каталог: выбирай каналы из открытого списка или добавляй по ссылке.",
+      "screens.cap2": "Страница канала: та же карточка, что в ленте, и те же отметки.",
+      "screens.cap3": "Телефонная колода: одна карточка за раз, страница не прокручивается.",
+      "start.title": "Быстрый старт",
+      "start.sub": "Python 3.12 и Docker. Почта нужна для регистрации: профиль активируется после перехода по ссылке из письма.",
+      "start.code": "<span class=\"c\"># с Docker</span>\ngit clone https://github.com/aa-blinov/koloda.git && cd koloda\ncp .env.example .env     <span class=\"c\"># заполни настройки SMTP</span>\ndocker compose up -d\n\n<span class=\"c\"># или без Docker, на пустой локальной базе</span>\npython3 app.py 8090",
+      "start.then": "Затем открой", "start.after": "создай профиль и добавь каналы из каталога.",
+      "footer.text": "Колода — ридер публичных Telegram-каналов. Лицензия MIT."
+    }
+  };
+  function apply(langCode) {
+    var d = dict[langCode] || dict.en;
+    document.documentElement.lang = langCode;
+    document.title = d.title;
+    var meta = document.querySelector('meta[name="description"]');
+    if (meta) meta.setAttribute("content", d.meta);
+    document.querySelectorAll("[data-i18n]").forEach(function (el) {
+      var v = d[el.getAttribute("data-i18n")];
+      if (v != null) el.textContent = v;
+    });
+    document.querySelectorAll("[data-i18n-html]").forEach(function (el) {
+      var v = d[el.getAttribute("data-i18n-html")];
+      if (v != null) el.innerHTML = v;
+    });
+    document.querySelectorAll("img[data-set]").forEach(function (img) {
+      var s = img.getAttribute("data-" + langCode);
+      if (s) img.src = s;
+    });
+    document.querySelectorAll(".lang-switch button").forEach(function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-lang") === langCode ? "true" : "false");
+    });
+    try { localStorage.setItem("koloda-landing-lang", langCode); } catch (e) {}
+  }
+  function detect() {
+    try {
+      var saved = localStorage.getItem("koloda-landing-lang");
+      if (saved === "ru" || saved === "en") return saved;
+    } catch (e) {}
+    return (navigator.language || "").toLowerCase().indexOf("ru") === 0 ? "ru" : "en";
+  }
+  document.querySelectorAll(".lang-switch button").forEach(function (b) {
+    b.addEventListener("click", function () { apply(b.getAttribute("data-lang")); });
+  });
+  apply(detect());
+</script>
 </body>
 </html>

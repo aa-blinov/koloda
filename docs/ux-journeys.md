@@ -1,163 +1,163 @@
-# Пользовательские пути и клики
+# Koloda user journeys and clicks
 
-Оценка понятности UX по состоянию на monos-ui 3.5.3. Пути сверены с каталогом
-`docs/user-paths.md` (ID путей оттуда) и с разметкой `ui/src`.
+An assessment of how clear the UX is on monos-ui 3.5.3. Journeys reference the
+catalog in `docs/user-paths.md` (the IDs there) and the markup in `ui/src`.
 
-Правила подсчёта:
+Counting rules:
 
-- **Клик** — одно нажатие на контрол. Печать текста и прокрутка кликами не считаются,
-  они указаны отдельно. Жест (свайп, pull) считается одним действием.
-- Старт — лента, если не сказано иное. Гость начинает с экрана входа.
-- Д — широкий экран с мышью, Т — телефон (колода, нижняя панель).
+- **Click** — one press on a control. Typing and scrolling are not clicks; they
+  are listed separately. A gesture (swipe, pull) counts as one action.
+- Start is the feed unless stated otherwise. A guest starts at the sign-in screen.
+- D — wide screen with a mouse, M — phone (deck, bottom bar).
 
-## Навигационная карта
+## Navigation map
 
 ```mermaid
 flowchart TD
-    Login["Экран входа"] -->|"Войти: 1 клик + имя/пароль"| Feed
-    Login -->|"Регистрация: 2 клика + 3 поля"| Check["Проверь почту"]
-    Check -->|"ссылка из письма (вне приложения)"| Verified["Почта подтверждена"]
-    Verified -->|"Войти: 1 клик"| Login
-    Feed["Лента / колода"] -->|"Каталог: 1 клик"| Catalog["Каталог"]
-    Feed -->|"Сохранённое: 1 клик"| Saved["Сохранённое"]
-    Feed -->|"Папка: 1 клик"| Channels["Каналы и коллекции (диалог)"]
-    Feed -->|"Профиль: 1 клик"| Profile["Профиль"]
-    Feed -->|"имя канала в посте: 1 клик"| Feed
-    Catalog -->|"карточка канала: 1 клик"| Channel["Страница канала"]
-    Channels -->|"строка канала: 1 клик"| Channel
-    Channels -->|"имя коллекции: 1 клик"| Feed
-    Channel -->|"Назад: 1 клик"| Feed
-    Profile -->|"Назад: 1 клик"| Feed
-    Catalog -->|"Лента: 1 клик"| Feed
-    Saved -->|"Лента: 1 клик"| Feed
+    Login["Sign-in screen"] -->|"Sign in: 1 click + name/password"| Feed
+    Login -->|"Register: 2 clicks + 3 fields"| Check["Check your email"]
+    Check -->|"letter link (outside the app)"| Verified["Email confirmed"]
+    Verified -->|"Sign in: 1 click"| Login
+    Feed["Feed / deck"] -->|"Catalog: 1 click"| Catalog["Catalog"]
+    Feed -->|"Saved: 1 click"| Saved["Saved"]
+    Feed -->|"Folder: 1 click"| Channels["Channels and collections (dialog)"]
+    Feed -->|"Profile: 1 click"| Profile["Profile"]
+    Feed -->|"channel name in a post: 1 click"| Feed
+    Catalog -->|"channel card: 1 click"| Channel["Channel page"]
+    Channels -->|"channel row: 1 click"| Channel
+    Channels -->|"collection name: 1 click"| Feed
+    Channel -->|"Back: 1 click"| Feed
+    Profile -->|"Back: 1 click"| Feed
+    Catalog -->|"Feed: 1 click"| Feed
+    Saved -->|"Feed: 1 click"| Feed
 ```
 
-С любого главного экрана до любого другого — не больше двух кликов: соседний раздел
-в один клик, папка и профиль всегда на месте (сайдбар на Д, нижняя панель и две
-иконки в шапке на Т).
+From any main screen to any other takes at most two clicks: a neighbouring
+section is one click away, and the folder and profile are always in place
+(sidebar on D, bottom bar plus two header icons on M).
 
-## Ключевые сценарии
+## Key journeys
 
-### Первый запуск: гость → первая подписка (A2, F1)
+### First run: guest to first subscription (A2, F1)
 
 ```mermaid
 sequenceDiagram
-    participant U as Читатель
-    participant A as Приложение
-    U->>A: Создать профиль (1 клик, сегмент)
-    U->>A: почта, имя, пароль, повтор (печать)
-    U->>A: Создать профиль (1 клик)
-    A-->>U: Проверь почту, ссылка на 24 часа
-    U->>A: ссылка из письма (клик вне приложения)
-    A-->>U: Почта подтверждена
-    U->>A: Войти (1 клик) + имя/пароль (печать)
-    A-->>U: Пустая лента: «Открыть каталог»
-    U->>A: Открыть каталог (1 клик)
-    U->>A: Добавить у канала (1 клик)
-    A-->>U: «Канал добавлен в ленту» + кнопка «Вернуть»
+    participant U as Reader
+    participant A as App
+    U->>A: Create a profile (1 click, segmented)
+    U->>A: email, name, password, repeat (typing)
+    U->>A: Create profile (1 click)
+    A-->>U: Check your email, link valid 24 hours
+    U->>A: letter link (1 click outside the app)
+    A-->>U: Email confirmed
+    U->>A: Sign in (1 click) + name/password (typing)
+    A-->>U: Empty feed: "Open catalog"
+    U->>A: Open catalog (1 click)
+    U->>A: Add on a channel (1 click)
+    A-->>U: "Channel added to your feed" + "Undo"
 ```
 
-Итого: 4 клика в приложении и 1 клик по ссылке из письма; полей печати 5
-(почта, имя, пароль и подтверждение при регистрации, пароль при входе).
+Total: 4 clicks in the app and 1 click on the letter link; 5 typed fields
+(email, name, password and confirmation at registration, password at sign-in).
 
-### Чтение: отметить, сохранить, поделиться (F2, F13, F14)
+### Reading: mark read, save, share (F2, F13, F14)
 
 ```mermaid
 flowchart LR
-    subgraph Desktop["Широкий экран: колонка"]
-        D1["Кнопка под постом<br/>«Отметить прочитанным» — 1 клик"] --> D2["Пост серый,<br/>точка гаснет"]
-        D3["Кнопка «Сохранить» — 1 клик"] --> D4["Подпись: «Сохранено»"]
-        D5["Кнопка «Поделиться» — 1 клик"] --> D6["Тост: «Ссылка скопирована»"]
+    subgraph Desktop["Wide screen: column"]
+        D1["Button under the post<br/>Mark as read — 1 click"] --> D2["Post greyed,<br/>unread dot gone"]
+        D3["Save button — 1 click"] --> D4["Label: Saved"]
+        D5["Share button — 1 click"] --> D6["Toast: Link copied"]
     end
-    subgraph Phone["Телефон: колода"]
-        P1["Свайп вправо — 1 жест<br/>или кнопка «Прочитано» — 1 клик"] --> P2["Следующая карточка<br/>«Вернуть» — 1 клик"]
-        P3["Свайп влево — 1 жест<br/>или левая круглая кнопка — 1 клик"] --> P4["Сохранено / убрано<br/>«Вернуть» — 1 клик"]
-        P5["Средняя круглая кнопка — 1 клик"] --> D6
+    subgraph Phone["Phone: deck"]
+        P1["Swipe right — 1 gesture<br/>or Read button — 1 click"] --> P2["Next card<br/>Undo — 1 click"]
+        P3["Swipe left — 1 gesture<br/>or left round button — 1 click"] --> P4["Saved / removed<br/>Undo — 1 click"]
+        P5["Middle round button — 1 click"] --> D6
     end
 ```
 
-### Коллекция с нуля (C1, C2)
+### A collection from scratch (C1, C2)
 
 ```mermaid
 sequenceDiagram
-    participant U as Читатель
-    participant A as Приложение
-    U->>A: Папка «Каналы и коллекции» (1 клик)
-    U->>A: название (печать) + «Создать» (1 клик)
-    A-->>U: Редактор новой коллекции открывается сам
-    loop Каждый канал
-        U->>A: галочка (1 клик)
+    participant U as Reader
+    participant A as App
+    U->>A: Folder "Channels and collections" (1 click)
+    U->>A: name (typing) + Create (1 click)
+    A-->>U: The new collection editor opens by itself
+    loop Each channel
+        U->>A: tick (1 click)
     end
-    U->>A: «Сохранить» (1 клик)
-    A-->>U: Лента этой коллекции, чип с именем в шапке
-    U->>A: снять фильтр — крестик чипа (1 клик)
+    U->>A: Save (1 click)
+    A-->>U: Feed of this collection, its name chip in the header
+    U->>A: remove the filter — chip cross (1 click)
 ```
 
-Быстрый путь «канал в коллекцию»: Папка (1) → «В коллекцию» у канала (1) →
-галочка коллекции (1) = 3 клика, без редактора.
+Fast path "channel into a collection": Folder (1) → "To a collection" on the
+channel (1) → collection tick (1) = 3 clicks, no editor.
 
-## Таблица кликов по задачам
+## Clicks per task
 
-| Задача (ID) | Д кликов | Т кликов | Печать / жесты | Итог действий |
+| Task (ID) | D clicks | M clicks | Typing / gestures | Total actions |
 | --- | --- | --- | --- | --- |
-| Вход (A3) | 1 | 1 | имя, пароль | 1 клик |
-| Регистрация до ленты (A2) | 4 в приложении + 1 по ссылке из письма | столько же | 5 полей | 5 кликов |
-| Первая подписка из каталога | 2 (Каталог + Добавить) | 2 | скролл глазами | 2 клика |
-| Подписка по ссылке | 3 (Каталог, поле, Добавить) | 3 | ссылка | 3 клика |
-| Подписка со страницы канала | 2 (открыть канал + Добавить в ленту) | 2 | — | 2 клика |
-| Отписка из диалога каналов (F12) | 2 (Папка + Отписаться) | 2 | — | 2 клика, диалог закрывается, есть «Вернуть» |
-| Отметить прочитанным (F2) | 1 кнопка под постом | 1 свайп или кнопка | — | 1 действие |
-| Снять отметку | 1 та же кнопка / клавиша `u` | 1 кнопка «Вернуть» в колоде | — | 1 действие |
-| Сохранить / убрать (F13) | 1 кнопка | 1 свайп или круглая кнопка | — | 1 действие |
-| Поделиться (F14) | 1 кнопка | 1 средняя кнопка колоды | — | 1 клик + тост |
-| Поиск по постам (F7) | 1 клик в поле (или клавиша `/`) | 2 (лупа + поле) | запрос, debounce 250 мс | 1–2 клика |
-| Сброс поиска | 1 (крестик или Esc) | 1 (крестик закрывает поиск) | — | 1 клик |
-| Показать/скрыть прочитанные (F3) | 1 кнопка в шапке | 1 кнопка над лентой | — | 1 клик |
-| Фильтр по каналу кликом по имени (F6) | 1 клик по имени | 1 тап по имени | — | 1 клик, снятие крестиком чипа ещё 1 |
-| Фильтр по коллекции | 2 (Папка + имя коллекции) | 2 | — | 2 клика |
-| Обновить ленту (F20) | 1 кнопка «Обновить» | 1 кнопка над колодой | pull-жест только на широком сенсорном | 1 клик |
-| Новые посты (F9) | 1 кнопка «Новые публикации: N» | 1 кнопка | — | 1 клик |
-| Открыть кадр (F15/F16) | 1 клик по кадру | 1 тап | листание: стрелки/свайп по 1 на кадр | 2 клика (открыть+закрыть) минимум |
-| Создать коллекцию с каналами (C1) | 3 + N галочек | 3 + N | название | 3+N кликов |
-| Канал в существующую коллекцию | 3 (Папка, «В коллекцию», галочка) | 3 | — | 3 клика |
-| Изменить состав коллекции (C4) | 3 + N галочек | 3 + N | — | 3+N кликов |
-| Смена темы/шрифта | 3 (Профиль, вкладка «Вид», контрол) | 3 | select: +1 клик по списку | 3–4 клика |
-| Смена почты (A8) | 2 (Профиль уже на вкладке Аккаунт, Сохранить) | 2 | почта + пароль | 2 клика |
-| Экспорт бэкапа | 3 (Профиль, Данные, Скачать) | 3 | — | 3 клика |
-| Импорт бэкапа | 3 в приложении + выбор файла в ОС | 3 + ОС | файл | 3 клика |
-| Подключить Telegram | 3 (Профиль, Telegram, Подключить) | 3 | QR вне приложения | 3 клика |
-| Выйти (A4) | 3 (Профиль, Выйти, Точно выйти?) | 3 | второе нажатие той же кнопки | 3 клика |
-| Чтение 20 постов | 0 кликов (прокрутка) | 20 действий (свайп/кнопка на пост) | — | Д: скролл, Т: 20 жестов |
+| Sign in (A3) | 1 | 1 | name, password | 1 click |
+| Registration to the feed (A2) | 4 in-app + 1 letter link | same | 5 fields | 5 clicks |
+| First subscription from the catalog | 2 (Catalog + Add) | 2 | scrolling by eye | 2 clicks |
+| Subscribe by link | 3 (Catalog, field, Add by link) | 3 | the link | 3 clicks |
+| Subscribe from a channel page | 2 (open channel + Add to feed) | 2 | — | 2 clicks |
+| Unsubscribe from the channels dialog (F12) | 2 (Folder + Unsubscribe) | 2 | — | 2 clicks, dialog closes, Undo available |
+| Mark as read (F2) | 1 button under the post | 1 swipe or button | — | 1 action |
+| Unmark | 1 the same button / `u` key | 1 Undo button in the deck | — | 1 action |
+| Save / unsave (F13) | 1 button | 1 swipe or round button | — | 1 action |
+| Share (F14) | 1 button | 1 middle deck button | — | 1 click + toast |
+| Search posts (F7) | 1 click in the field (or `/` key) | 2 (magnifier + field) | query, 250 ms debounce | 1–2 clicks |
+| Reset search | 1 (cross or Esc) | 1 (cross closes search) | — | 1 click |
+| Show/hide read (F3) | 1 button in the header | 1 button above the feed | — | 1 click |
+| Filter by channel, name click (F6) | 1 click on the name | 1 tap on the name | — | 1 click, chip cross removes it (1 more) |
+| Filter by collection | 2 (Folder + collection name) | 2 | — | 2 clicks |
+| Refresh the feed (F20) | 1 Refresh button | 1 button above the deck | pull gesture only on wide touch screens | 1 click |
+| New posts (F9) | 1 "New posts: N" button | 1 button | — | 1 click |
+| Open a frame (F15/F16) | 1 click on the frame | 1 tap | paging: arrows/swipe, 1 per frame | 2 clicks minimum (open + close) |
+| Create a collection with channels (C1) | 3 + N ticks | 3 + N | name | 3+N clicks |
+| Channel into an existing collection | 3 (Folder, "To a collection", tick) | 3 | — | 3 clicks |
+| Edit collection contents (C4) | 3 + N ticks | 3 + N | — | 3+N clicks |
+| Appearance settings | 3 (Profile, Appearance tab, control) | 3 | select: +1 click on the list | 3–4 clicks |
+| Change email (A8) | 2 (Profile opens on Account, Save) | 2 | email + password | 2 clicks |
+| Export backup | 3 (Profile, Data, Download) | 3 | — | 3 clicks |
+| Import backup | 3 in-app + file picker in the OS | 3 + OS | file | 3 clicks |
+| Connect Telegram | 3 (Profile, Telegram, Connect) | 3 | QR outside the app | 3 clicks |
+| Sign out (A4) | 3 (Profile, Sign out, Sign out for sure?) | 3 | second press of the same button | 3 clicks |
+| Reading 20 posts | 0 clicks (scrolling) | 20 actions (a swipe/button per post) | — | D: scroll, M: 20 gestures |
 
-## Что понятно, а что спрятано
+## What is clear, and what is hinted in place
 
-Понятно без обучения:
+Clear without training:
 
-- Главные действия названы глаголами («Добавить в ленту», «Отметить прочитанным»,
-  «Сохранить») и меняют подпись при срабатывании («Сохранено», «Убрать из ленты»).
-- Состояние видно не только цветом: точка и слово «Не прочитано», чип активного
-  фильтра с крестиком, кнопка прочитанных называет обратное действие.
-- У каждого действия есть подтверждение результатом: тост у ссылки, плашка
-  «Вернуть» на 4 секунды у подписки и жестов колоды, строка синхронизации при
-  офлайн-ошибке, ошибки называют канал по имени.
-- Пустая лента ведёт прямым действием (каталог/каналы), а не тупиком.
-- На телефоне действия карточки продублированы круглыми кнопками с подписями
-  под колодой: жест не обязателен.
+- Main actions are named with verbs ("Add to feed", "Mark as read", "Save") and
+  change their label when done ("Saved", "Remove from feed").
+- State is visible not by colour alone: the dot plus the word "Unread", the
+  active-filter chip with a cross, the show/hide-read button naming the
+  opposite action.
+- Every action confirms its result: a toast for the copied link, an Undo line
+  for 4 seconds after subscribing and deck gestures, a sync-status line on
+  offline errors, errors naming the channel.
+- An empty feed leads with a direct action (catalog/channels), not a dead end.
+- On a phone the card actions are duplicated by labelled round buttons under
+  the deck: the gesture is never mandatory.
 
-Подсказано на месте, без обучения:
+Hinted in place, no training needed:
 
-- Жесты колоды подписаны строкой «Вправо: прочитано, влево: сохранить» до первого
-  свайпа (один раз на устройство, закрывается крестиком или первым жестом);
-  во время драга штамп повторяет действие.
-- Pull-to-refresh на сенсорном широком экране показывает строку «Потяни, чтобы
-  обновить» постоянно; на обычном мониторе её нет, там есть кнопка «Обновить».
-- Кнопки колоды подписаны текстом («Обновить», «Во весь экран»/«Свернуть»),
-  а не только значками.
-- Горячие клавиши открываются кнопкой «Клавиши» в шапке широкого экрана и
-  клавишей `?`; на телефоне справка лежит в профиле.
-- Создание коллекции после «Создать» сразу открывает редактор: галочки ставятся
-  без второго захода через шестерёнку. Быстрый путь через «В коллекцию» у канала
-  по-прежнему короче (3 клика против 3+N).
+- Deck gestures are signed by the line "Swipe right: read, left: save" until
+  the first swipe (once per device, dismissible); the stamp repeats the action
+  during the drag itself.
+- Pull-to-refresh shows its "Pull to refresh" hint permanently on touch-wide
+  screens; on a plain monitor it is absent and the Refresh button is there.
+- Deck buttons carry words ("Refresh", "Full screen"/"Collapse"), not icons alone.
+- Shortcuts open from the "Shortcuts" button in the wide header and the `?` key;
+  on a phone the help lives in the profile.
+- Creating a collection opens its editor right away: ticks happen in the same
+  visit instead of a second trip through the gear icon. The quick path through
+  "To a collection" on a channel is still shorter (3 clicks against 3+N).
 
-Итог: ядро задач укладывается в 1–3 клика и объясняется подписями на экранах;
-жесты и горячие клавиши теперь подсказаны там, где выполняются.
+Verdict: the core tasks fit into 1–3 clicks and explain themselves with labels
+on screen; gestures and shortcuts are now hinted where they are used.

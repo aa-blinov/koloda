@@ -1,250 +1,258 @@
-# Пользовательские пути Колоды
+# Koloda user paths
 
-Документ описывает, что человек делает в приложении, какой результат ждёт и где это уже
-проверено. Каждый путь получает ID. По этим ID валидируем работу: проверка называется
-своим путём, а пробел виден сразу.
+This document describes what a person does in the application, what result they
+expect, and where it is already verified. Each path gets an ID. We validate the
+work by these IDs: a check is named after its path, and a gap is visible at once.
 
-Платформы: **Т** телефон (ширина до 640 px), **Д** ПК, **Т/Д** оба.
+Platforms: **M** phone (up to 640 px wide), **D** desktop, **M/D** both.
 
-Покрытие:
-- `unit: имя` тест в `test_app.py`, без браузера;
-- `node: имя` тест в `ui/src/lib/*.test.js`, без браузера;
-- `браузер`: `ui_paths_check.py` проверяет путь в браузере на стенде, см. раздел «Валидация»;
-- `нет` автоматически не проверено.
+Coverage:
 
-## 0. Кто ходит по приложению
+- `unit: name` — a test in `test_app.py`, no browser;
+- `node: name` — a test in `ui/src/lib/*.test.js`, no browser;
+- `browser`: `ui_paths_check.py` checks the path in a browser on the stand, see
+  the Validation section;
+- `none` — not verified automatically.
 
-- **Гость.** Видит только экран входа. Каталога и ленты для него нет.
-- **Новый читатель.** Только что зарегистрировался, подписок нет.
-- **Постоянный читатель.** 20 60 каналов, лента с прочитанным и непрочитанным, несколько коллекций.
-- **Читатель с Telegram.** Подключил Telegram и видит свои приватные каналы.
-- **Два устройства.** Телефон и ПК на одном профиле.
+## 0. Who walks the app
 
-## 1. Вход и аккаунт
+- **Guest.** Sees only the sign-in screen. No catalog, no feed.
+- **New reader.** Just registered, no subscriptions.
+- **Regular reader.** 20–60 channels, a feed with read and unread posts, several collections.
+- **Reader with Telegram.** Connected Telegram and sees their private channels.
+- **Two devices.** Phone and desktop on one profile.
 
-| ID | Путь | Пл. | Ожидание | Краевые случаи | Покрытие |
+## 1. Sign-in and account
+
+| ID | Path | Pl. | Expectation | Edge cases | Coverage |
 | --- | --- | --- | --- | --- | --- |
-| A1 | Гость открывает сайт | Т/Д | Экран входа с переключением «Войти» и «Регистрация», ленты нет | Адрес с `/verify` и `/reset` ведёт в свой экран | `unit: tab_bar_lives_inside_app_shell` (частично) |
-| A2 | Регистрация: имя, пароль и почта. Почта обязательна всегда | Т/Д | Профиль создан, письмо со ссылкой (202), вход после подтверждения | Без почты регистрация не проходит (400); без работающей отправки писем (503); имя занято; имя с недопустимыми знаками; пароль короче 8 или длиннее 128; почта неверна | `unit: test_registration_without_email_is_refused`, `unit: password_reset_sets_a_new_password_and_the_link_works_once`, `браузер`: `ui_paths_check.py` |
-| A3 | Вход | Т/Д | Лента открывается с подписками и отметками профиля | Неверный пароль; блокировка по имени не действует на другие учётки | `unit: login_checks_password_and_logout_expires_session`, `unit: login_lockout_does_not_follow_the_username_alone`, `браузер`: `ui_paths_check.py` |
-| A4 | Выход из профиля | Т/Д | Экран входа, сессия закрыта, после входа данные на месте | Выход подтверждается вторым нажатием в течение шести секунд; старая вкладка после выхода получает 401 | `unit: login_checks_password_and_logout_expires_session`, `браузер`: `ui_paths_check.py` |
-| A5 | Забыл пароль: письмо, ссылка `/reset`, новый пароль, вход | Т/Д | Пароль сменён, старый не подходит | Ссылка использована повторно (400); почта не привязана или не подтверждена | `unit: password_reset_sets_a_new_password_and_the_link_works_once`, `unit: forgot_password_answers_the_same_for_strangers_and_unverified_mail` |
-| A6 | Подтверждение почты по ссылке `/verify` | Т/Д | Почта подтверждена, открывается сессия | Ссылка повторно (400); ссылка просрочена | `unit: password_reset_sets_a_new_password_and_the_link_works_once` (повтор 400), экран `нет` |
-| A7 | Повторная отправка письма (кнопка на экране входа) | Т/Д | Письмо уходит, кнопка на время блокируется | Частые нажатия: письмо не чаще раза в минуту | `unit: resend_verification_waits_a_minute_between_mails`, кнопка `нет` |
-| A8 | Смена почты в профиле | Т/Д | Новая почта ждёт подтверждения, после ссылки адрес меняется | Без входа 401; неверный пароль 401; неверный адрес 400; почта выключена 503; почта занята 409 | `unit: email_change_needs_the_password_and_a_confirmed_link` |
-| A9 | Сессия истекла в середине работы | Т/Д | Любой запрос с 401 возвращает на экран входа, после входа экран восстанавливается | Несохранённые галочки в редакторе коллекции | `unit: login_checks_password_and_logout_expires_session` (сервер), UI `нет` |
-| A10 | Вход на втором устройстве | Т/Д | Подписки, коллекции и отметки те же; изменение подписки убирает посты из уже открытой ленты | Отметки и подписки меняются на обоих устройствах | `unit: state_operations_merge_and_sync` (сервер), `браузер`: `ui_paths_check.py` |
+| A1 | Guest opens the site | M/D | Sign-in screen with the "Sign in" / "Register" switcher, no feed | An address with `/verify` or `/reset` leads to its own screen | `unit: tab_bar_lives_inside_app_shell` (partially) |
+| A2 | Registration: name, password and email. Email is always required | M/D | Profile created, letter with a link (202), sign-in after confirmation | No email (400); no working sending (503); name taken; invalid name characters; password shorter than 8 or longer than 128; invalid email | `unit: test_registration_without_email_is_refused`, `unit: password_reset_sets_a_new_password_and_the_link_works_once`, `browser`: `ui_paths_check.py` |
+| A3 | Sign in | M/D | The feed opens with the profile's subscriptions and read marks | Wrong password; a lockout by name does not apply to other accounts | `unit: login_checks_password_and_logout_expires_session`, `unit: login_lockout_does_not_follow_the_username_alone`, `browser`: `ui_paths_check.py` |
+| A4 | Sign out | M/D | Sign-in screen, session closed, data in place after sign-in | Sign-out asks for a second press within six seconds; an old tab after sign-out gets 401 | `unit: login_checks_password_and_logout_expires_session`, `browser`: `ui_paths_check.py` |
+| A5 | Forgot password: letter, `/reset` link, new password, sign-in | M/D | Password changed, the old one rejected | Link reused (400); email not tied or not confirmed | `unit: password_reset_sets_a_new_password_and_the_link_works_once`, `unit: forgot_password_answers_the_same_for_strangers_and_unverified_mail` |
+| A6 | Email confirmation by the `/verify` link | M/D | Email confirmed, a session opens | Link reused (400); expired link | `unit: password_reset_sets_a_new_password_and_the_link_works_once` (repeat 400), screen `none` |
+| A7 | Resend the letter (button on the sign-in screen) | M/D | The letter goes out, the button is blocked for a while | Frequent presses: at most one letter per minute | `unit: resend_verification_waits_a_minute_between_mails`, button `none` |
+| A8 | Change email in the profile | M/D | The new email waits for confirmation, after the link the address changes | No sign-in 401; wrong password 401; invalid address 400; mail disabled 503; email taken 409 | `unit: email_change_needs_the_password_and_a_confirmed_link` |
+| A9 | Session expired mid-work | M/D | Any 401 returns to the sign-in screen, after sign-in the screen is restored | Unticked boxes in the collection editor | `unit: login_checks_password_and_logout_expires_session` (server), UI `none` |
+| A10 | Sign in on a second device | M/D | Subscriptions, collections and read marks are the same; unsubscribing removes posts from an already open feed | Marks and subscriptions change on both devices | `unit: state_operations_merge_and_sync` (server), `browser`: `ui_paths_check.py` |
 
-## 2. Лента
+## 2. Feed
 
-| ID | Путь | Пл. | Ожидание | Краевые случаи | Покрытие |
+| ID | Path | Pl. | Expectation | Edge cases | Coverage |
 | --- | --- | --- | --- | --- | --- |
-| F1 | Первый вход без подписок | Т/Д | Пустая лента ведёт кнопкой «Открыть каталог» прямо к выбору канала | Подписки есть, но все каналы закрыты | `браузер`: `ui_paths_check.py` |
-| F2 | Чтение: пост отмечает прочитанным кнопка «Отметить прочитанным» (на телефоне «Прочитано» и свайп вправо) | Т/Д | Пост серый, отметка уходит на сервер; прокрутка сама ничего не отмечает | Обновление ленты и подгрузка следующей страницы не отмечают ничего (F4) | `браузер`: `ui_paths_check.py` |
-| F21 | Колода на телефоне: карточка по одной, без вертикальной прокрутки | Т | Показан один пост, за ним видна следующая карточка, страница не прокручивается; вправо прочитано, влево сохранить; отметка и сохранение уходят на сервер, действие можно вернуть; сохранённый пост прочитан и в колоду не возвращается | Жест вертикальный — едет карточка, а не лента; короткий жест ничего не делает; на ПК колоды нет, там список | `браузер`: обход вручную на 420×900 и 1280×860 |
-| F3 | «Скрыть прочитанные» и обратно | Т/Д | Прочитанные появляются и скрываются; выбор помнится на устройстве; на ПК кнопка стоит в шапке под поиском, на телефоне — над лентой | По умолчанию кнопка нажата, прочитанное спрятано; нажатие показывает его и отжимает кнопку; в сохранённом кнопки нет — там она и не работает | `браузер`: обход вручную на 420×900 и 1280×860 |
-| F4 | Обновление не отмечает прочитанным посты, которые встали выше экрана | Т/Д | После жеста «потянуть» новый пост наверху остаётся непрочитанным, и посты, которые не проскроллили, тоже | Прокрутка после обновления снова отмечает посты, которые ушли вверх | `браузер`: `ui_paths_check.py` |
-| F5 | Старые непрочитанные (старше 14 дней) | Т/Д | Видны в ленте наравне с новыми и отмечаются прокруткой так же | Счётчика и фильтра по дате нет | `нет` |
-| F6 | Фильтр по каналу или коллекции | Т/Д | Выбор делается через папку с каналами и коллекциями: лента только этого канала, его имя видно в чипе рядом с фильтрами; на ПК чип в шапке под поиском, на телефоне — над лентой; крестик снимает фильтр | Канал без постов; канал отписан в другой вкладке | `браузер`: обход вручную на 420×900 и 1280×860 |
-| F7 | Поиск по постам (поле «/», минимум два знака) | Т/Д | Совпадения, сброс поиска возвращает ленту | Слишком короткий запрос; пустой результат | `unit: feed_search_keeps_only_matching_posts` (сервер), поле `нет` |
-| F8 | Подгрузка следующей страницы прокруткой к концу ленты (кнопка «Загрузить ещё» остаётся запасной) | Т/Д | Страница дописывается без повторов и пропусков | Курсор на одинаковом времени поста; ошибка страницы не повторяется сама | `unit: feed_paginates_without_duplicates_in_stable_time_order`, `браузер`: `ui_paths_check.py` |
-| F9 | Кнопка «Новые» после появления постов | Т/Д | Список обновляется наверху, позиция не теряется | Новые посты пришли, пока лента не открыта | `нет` |
-| F10 | Один канал не отвечает | Т/Д | Предупреждение с именем канала, остальные посты грузятся, кэш канала остаётся | Все каналы не отвечают | `unit: one_failed_channel_keeps_cached_posts_and_reports_partial_error` |
-| F11 | Холодный старт канала (кэша нет) | Т/Д | Лента ждёт ответа до восьми секунд, без кэша пусто до ответа | Канал отвечает дольше восьми секунд | `unit: feed_answers_from_cache_while_a_stale_channel_is_still_loading`, `браузер` (виден тайминг) |
-| F12 | Убрать канал из ленты, открыв его | Т/Д | Канал сразу исчезает из открытой ленты, появляется «Отменить» на несколько секунд | Отмена возвращает канал на его место; канал был выбран фильтром или коллекцией | `браузер`: `ui_paths_check.py` |
-| F13 | Сохранить пост, убрать из сохранённого | Т/Д | Пост появляется во вкладке «Сохранённое» | Пост удалён у канала; пост сохранён дважды | `unit: saved_post_shows_in_saved_list_and_feed_flag`, `unit: saving_an_unknown_post_is_refused` |
-| F14 | Поделиться постом | Т/Д | Открывается системное «Поделиться» или ссылка копируется | Браузер без поддержки «Поделиться» | `нет` |
-| F15 | Галерея и просмотрщик | Т/Д | Кадр открывает просмотрщик, стрелки и счётчик «N из M» | Один кадр; альбом из десяти кадров; видео внутри альбома | `браузер`: `ui_paths_check.py` |
-| F16 | Свайп по кадрам в просмотрщике | Т | Горизонтальный жест листает, вертикальный и короткий ничего не меняют | Жест по видео (не листать); свайп с первого кадра уходит на последний | `браузер`: `ui_paths_check.py` |
-| F17 | Протухший кадр | Т/Д | Пустой серый квадрат, затем свежий кадр с подписью | Свежей ссылки нет: «Медиа недоступно, открыть в Telegram» | `unit: dead_frame_gets_fresh_links_from_telegram`, `unit: broken_frame_is_emptied_before_fresh_links_are_asked`, `браузер`: `ui_paths_check.py` |
-| F18 | Видео в ленте | Т/Д | Плеер с постером, пауза и перемотка | Видео без постера; ссылка с истёкшим токеном | `unit: private_video_can_be_scrubbed_with_range_requests` (только приватные), публичные `нет` |
-| F19 | Клавиатура в ленте | Д | `j` и `k` между постами, `n` к первому непрочитанному, `u` возвращает в непрочитанное, `?` список, `Esc` закрывает | Клавиши не работают, когда курсор в поле | `нет` |
-| F20 | Обновить | Т/Д | Одна явная кнопка в шапке ПК и над колодой телефона; она просит свежую страницу Telegram и показывает, если канал ещё грузится | Запрос уже идёт; Telegram не отвечает | `браузер`: `ui_paths_check.py` |
+| F1 | First sign-in without subscriptions | M/D | The empty feed leads by the "Open catalog" button straight to picking a channel | Subscriptions exist but every channel is closed | `browser`: `ui_paths_check.py` |
+| F2 | Reading: the "Mark as read" button marks a post read (on a phone "Read" and a swipe right) | M/D | The post greys out, the mark reaches the server; scrolling itself marks nothing | A feed refresh and loading the next page mark nothing (F4) | `browser`: `ui_paths_check.py` |
+| F21 | Phone deck: one card at a time, no vertical page scroll | M | One post shown, the next card peeks behind it, the page does not scroll; right reads, left saves; the mark and the save reach the server, the action can be undone; a saved post is read and does not return to the deck | A vertical gesture scrolls the card, not the feed; a short gesture does nothing; no deck on a desktop, there is a list | `browser`: manual walk on 420×900 and 1280×860 |
+| F3 | "Hide read" and back | M/D | Read posts appear and hide; the choice is remembered on the device; on a desktop the button stands in the header under the search, on a phone above the feed | The button is pressed by default and read posts are hidden; pressing shows them and releases the button; no button in Saved, it would not work there | `browser`: manual walk on 420×900 and 1280×860 |
+| F4 | A refresh does not mark posts that landed above the screen as read | M/D | After a pull gesture a new post at the top stays unread, and unscrolled posts do too | Scrolling after the refresh marks posts that moved up again | `browser`: `ui_paths_check.py` |
+| F5 | Old unread posts (older than 14 days) | M/D | Visible in the feed on par with new ones and marked by scrolling the same way | No date counter or filter | `none` |
+| F6 | Filter by channel or collection | M/D | The choice is made through the folder with channels and collections: the feed of that channel only, its name visible in a chip by the filters; on a desktop the chip is in the header under the search, on a phone above the feed; the cross removes it | Channel without posts; channel unsubscribed in another tab | `browser`: manual walk on 420×900 and 1280×860 |
+| F7 | Search posts (the "/" field, at least two characters) | M/D | Matches, resetting the search returns the feed | Too short a query; empty result | `unit: feed_search_keeps_only_matching_posts` (server), field `none` |
+| F8 | Loading the next page by scrolling to the end of the feed (the "Load more" button stays as a fallback) | M/D | The page appends without duplicates or gaps | Cursor at equal post times; a page error is not retried by itself | `unit: feed_paginates_without_duplicates_in_stable_time_order`, `browser`: `ui_paths_check.py` |
+| F9 | The "New" button after new posts appear | M/D | The list updates at the top, the position is not lost | New posts arrived while the feed was closed | `none` |
+| F10 | One channel does not answer | M/D | A warning naming the channel, other posts load, the channel's cache stays | Every channel down | `unit: one_failed_channel_keeps_cached_posts_and_reports_partial_error` |
+| F11 | Cold start of a channel (no cache) | M/D | The feed waits for the answer up to eight seconds, without cache it is empty until the answer | The channel answers slower than eight seconds | `unit: feed_answers_from_cache_while_a_stale_channel_is_still_loading`, `browser` (timing visible) |
+| F12 | Remove a channel from the feed by opening it | M/D | The channel disappears from the open feed at once, "Undo" appears for a few seconds | Undo returns the channel to its place; the channel was the selected filter or in a collection | `browser`: `ui_paths_check.py` |
+| F13 | Save a post, remove from saved | M/D | The post appears in the "Saved" tab | Post deleted at the channel; post saved twice | `unit: saved_post_shows_in_saved_list_and_feed_flag`, `unit: saving_an_unknown_post_is_refused` |
+| F14 | Share a post | M/D | The system "Share" opens or the link is copied | Browser without share support | `none` |
+| F15 | Gallery and viewer | M/D | A frame opens the viewer, arrows and the "N of M" counter | One frame; an album of ten frames; video inside an album | `browser`: `ui_paths_check.py` |
+| F16 | Swipe across frames in the viewer | M | A horizontal gesture pages, vertical and short ones do nothing | A gesture on video (do not page); a swipe from the first frame goes to the last | `browser`: `ui_paths_check.py` |
+| F17 | A dead frame | M/D | An empty grey square, then a fresh frame with its caption | No fresh link: "Media unavailable, open in Telegram" | `unit: dead_frame_gets_fresh_links_from_telegram`, `unit: broken_frame_is_emptied_before_fresh_links_are_asked`, `browser`: `ui_paths_check.py` |
+| F18 | Video in the feed | M/D | A player with a poster, pause and scrub | Video without a poster; a link with an expired token | `unit: private_video_can_be_scrubbed_with_range_requests` (private only), public `none` |
+| F19 | Keyboard in the feed | D | `j` and `k` between posts, `n` to the first unread, `u` returns to unread, `?` for the list, `Esc` closes | Keys do not work while the cursor is in a field | `none` |
+| F20 | Refresh | M/D | One explicit button in the desktop header and above the phone deck; it asks Telegram for a fresh page and says if a channel is still loading | A request is already running; Telegram does not answer | `browser`: `ui_paths_check.py` |
 
-## 3. Коллекции
+## 3. Collections
 
-Коллекция это именованная группа подписок. Лента по коллекции та же лента с фильтром: отметки
-и пагинация работают так же.
+A collection is a named group of subscriptions. A collection feed is the same
+feed with a filter: read marks and paging work the same inside it.
 
-| ID | Путь | Пл. | Ожидание | Краевые случаи | Покрытие |
+| ID | Path | Pl. | Expectation | Edge cases | Coverage |
 | --- | --- | --- | --- | --- | --- |
-| C1 | Создать коллекцию: список каналов, «Новая коллекция», название, галочки, «Сохранить» | Т/Д | Коллекция появляется в списке и сразу открыта в ленте | Пустое название; только пробелы; больше 32 знаков; ни одного канала | `unit: collection_is_saved_renamed_and_deleted`, `браузер`: `ui_paths_check.py` |
-| C2 | Открыть коллекцию | Т/Д | Строка в списке, в ленте только её каналы, в шапке её имя. Коллекции в списке идут по названию | Канал коллекции отписан | `unit: collection_feed_takes_only_its_subscribed_channels`, `unit: collections_are_listed_by_name_not_by_creation`, `браузер`: `ui_paths_check.py` |
-| C3 | Вернуться ко всем каналам | Т/Д | Лента со всеми подписками, фильтр снят | Коллекция выбрана, потом удалена | `браузер`: `ui_paths_check.py` |
-| C4 | Изменить состав из списка каналов («Изменить» в строке) | Т/Д | Галочки отражают состав, после сохранения список обновлён | Снять все галочки; добавить канал, которого нет в подписках | `браузер`: `ui_paths_check.py` |
-| C5 | Изменить состав из ленты («Изменить коллекцию» в панели) | Т/Д | Редактор открыт сразу, после сохранения лента обновляется без лишних нажатий | Редактор открыт из ленты, а не из списка: фокус возвращается на кнопку | `браузер`: `ui_paths_check.py` |
-| C6 | Переименовать | Т/Д | Новое имя в списке и в шапке ленты | Переименование в то же имя, но с другим регистром разрешено | `unit: collection_is_saved_renamed_and_deleted`, `unit: collection_names_are_unique_per_profile`, `браузер`: `ui_paths_check.py` |
-| C7 | Удалить коллекцию | Т/Д | Коллекция исчезает, каналы остаются в подписках, открытая лента возвращается к «Все каналы» | Удаление из другого устройства до сохранения здесь | `unit: collection_is_saved_renamed_and_deleted`, `браузер`: `ui_paths_check.py` |
-| C8 | Дубль имени | Т/Д | Сообщение «коллекция с таким названием уже есть», редактор не закрывается | Регистр и пробелы не различаются | `unit: collection_names_are_unique_per_profile`, `браузер`: `ui_paths_check.py` |
-| C9 | Пустая коллекция | Т/Д | Лента говорит, что каналов нет, и подсказывает «Изменить»; в шапке имя коллекции | Коллекция опустела после отписки | `браузер`: `ui_paths_check.py` |
-| C10 | Отписка от канала, который в коллекции | Т/Д | Канал исчезает из всех коллекций | Отписка с другого устройства | `unit: unsubscribing_takes_the_channel_out_of_collections`, `браузер`: `ui_paths_check.py` |
-| C11 | Устаревший редактор: коллекцию уже удалили | Т/Д | Сообщение «коллекции нет», список обновлён, строка исчезает | Удаление из открытого редактора | `браузер`: `ui_paths_check.py` |
-| C12 | Нет подписок, но есть коллекции | Т/Д | Подсказка «сначала подпишись в каталоге», кнопки «Новая» нет | Подписки ушли через отписку всех каналов | `браузер`: `ui_paths_check.py` |
-| C13 | Лимиты: 50 коллекций, 200 каналов в коллекции | Т/Д | Понятный отказ сообщением | 51-я коллекция 400, 201 канал в коллекции 400 | `unit: collection_and_subscription_limits_hold` |
-| C14 | Прочитанное и непрочитанное внутри коллекции | Т/Д | Отметки общие с лентой, прочитанное в коллекции прячется так же | Пост прочитан в «Все каналы», потом открыт в коллекции | `браузер` (read check) |
-| C15 | Подгрузка страниц внутри коллекции | Т/Д | Следующие страницы только из её каналов | Коллекция короче одной страницы | `браузер` (read check), API-проход по курсору |
-| C16 | Коллекции другого профиля не видны и не меняются | Т/Д | 404 на чужой id | Гость | `unit: collections_belong_to_one_profile` |
-| C17 | Клавиатура в списке и редакторе | Д | Стрелки по списку, Tab не уходит за редактор, Esc закрывает редактор, затем список | Фокус после закрытия | полный обход, `браузер`: `ui_paths_check.py` |
-| C18 | Кнопка «Изменить коллекцию» у коллекции в списке каналов | Т/Д | Открывает редактор коллекции сразу | Без коллекций кнопки нет | `браузер`: `ui_paths_check.py` |
-| C20 | Со страницы канала «В коллекцию»: галочка сохраняется сразу, признак «В коллекциях: …» на странице | Т/Д | Канал появляется в коллекции на сервере, признак совпадает | Коллекций нет: диалог говорит, что коллекций пока нет | `браузер`: `ui_paths_check.py` |
-| C21 | Из списка каналов в ленте: «В коллекции» с числом коллекций; снять галочку | Т/Д | Число в кнопке совпадает с галочками, снятие убирает канал | Канал в нескольких коллекциях | `браузер`: `ui_paths_check.py` |
-| C22 | Коллекции канала отмечаются галочками; новую коллекцию с этим каналом создают в списке каналов | Т/Д | Галочка сохраняется сразу, без кнопки «Сохранить» | Коллекций нет: диалог говорит, что коллекций пока нет | `браузер`: `ui_paths_check.py`, `unit: collection_names_are_unique_per_profile` |
-| C23 | Канал без подписки не предлагает «В коллекцию» | Т/Д | Кнопки нет на странице канала | Канал подписан, но в другой вкладке отписан | `браузер`: `ui_paths_check.py` |
+| C1 | Create a collection: channel list, "New collection", name, ticks, "Save" | M/D | The collection appears in the list and is open in the feed at once | Empty name; spaces only; longer than 32 characters; no channels at all | `unit: collection_is_saved_renamed_and_deleted`, `browser`: `ui_paths_check.py` |
+| C2 | Open a collection | M/D | A row in the list, only its channels in the feed, its name in the header. Collections in the list go by name | A collection channel unsubscribed | `unit: collection_feed_takes_only_its_subscribed_channels`, `unit: collections_are_listed_by_name_not_by_creation`, `browser`: `ui_paths_check.py` |
+| C3 | Return to all channels | M/D | Feed with all subscriptions, filter removed | Collection chosen, then deleted | `browser`: `ui_paths_check.py` |
+| C4 | Edit contents from the channel list ("Edit" in the row) | M/D | Ticks reflect the contents, after saving the list is updated | Untick everything; add a channel that is not subscribed | `browser`: `ui_paths_check.py` |
+| C5 | Edit contents from the feed ("Edit collection" in the panel) | M/D | The editor opens at once, after saving the feed updates with no extra presses | Editor opened from the feed, not the list: focus returns to the button | `browser`: `ui_paths_check.py` |
+| C6 | Rename | M/D | New name in the list and in the feed header | Renaming to the same name in a different case is allowed | `unit: collection_is_saved_renamed_and_deleted`, `unit: collection_names_are_unique_per_profile` |
+| C7 | Delete a collection | M/D | The collection disappears, channels stay subscribed, the open feed returns to "All channels" | Deletion from another device before saving here | `unit: collection_is_saved_renamed_and_deleted`, `browser`: `ui_paths_check.py` |
+| C8 | Duplicate name | M/D | The message "a collection with this name already exists", the editor does not close | Case and edge spaces are ignored | `unit: collection_names_are_unique_per_profile` |
+| C9 | Empty collection | M/D | The feed says there are no channels and hints "Edit"; the header shows the name | Collection emptied by unsubscribing | `browser`: `ui_paths_check.py` |
+| C10 | Unsubscribing from a channel that is in a collection | M/D | The channel disappears from every collection | Unsubscribe from another device | `unit: unsubscribing_takes_the_channel_out_of_collections`, `browser`: `ui_paths_check.py` |
+| C11 | Stale editor: the collection was already deleted | M/D | The message "no such collection", the list refreshes, the row goes away | Deletion from the open editor | `browser`: `ui_paths_check.py` |
+| C12 | No subscriptions but collections exist | M/D | The hint "subscribe in the catalog first", no "New" button | Subscriptions gone by unsubscribing from everything | `browser`: `ui_paths_check.py` |
+| C13 | Limits: 50 collections, 200 channels in a collection | M/D | A clear refusal by message | The 51st collection 400, the 201st channel in a collection 400 | `unit: collection_and_subscription_limits_hold` |
+| C14 | Read and unread inside a collection | M/D | Marks are shared with the feed, read posts hide the same way in a collection | A post read in "All channels", then opened in a collection | `browser` (read check) |
+| C15 | Paging inside a collection | M/D | Following pages only from its channels | Collection shorter than one page | `browser` (read check), cursor walk over the API |
+| C16 | Another profile's collections are invisible and unchanged | M/D | 404 on a foreign id | Guest | `unit: collections_belong_to_one_profile` |
+| C17 | Keyboard in the list and the editor | D | Arrows through the list, Tab does not leave the editor, Esc closes the editor then the list | Focus after closing | full walk, `browser`: `ui_paths_check.py` |
+| C18 | The "Edit collection" button on a collection in the channel list | M/D | Opens the collection editor at once | Without collections there is no button | `browser`: `ui_paths_check.py` |
+| C20 | From a channel page "To a collection": the tick saves at once, the "In collections: …" mark on the page | M/D | The channel appears in the collection on the server, the mark matches | No collections: the dialog says there are none yet | `browser`: `ui_paths_check.py` |
+| C21 | From the channel list in the feed: "To a collection" with the collection count; untick | M/D | The count in the button matches the ticks, unticking removes the channel | Channel in several collections | `browser`: `ui_paths_check.py` |
+| C22 | A channel's collections are ticked; a new collection with this channel is created in the channel list | M/D | The tick saves at once, no "Save" button | No collections: the dialog says there are none yet | `browser`: `ui_paths_check.py`, `unit: collection_names_are_unique_per_profile` |
+| C23 | A channel without a subscription does not offer "To a collection" | M/D | No button on the channel page | Channel subscribed but unsubscribed in another tab | `browser`: `ui_paths_check.py` |
 
-## 4. Каталог
+## 4. Catalog
 
-| ID | Путь | Пл. | Ожидание | Краевые случаи | Покрытие |
+| ID | Path | Pl. | Expectation | Edge cases | Coverage |
 | --- | --- | --- | --- | --- | --- |
-| K1 | Открыть каталог, сортировка и категории | Т/Д | Список каналов, сортировки «По подписчикам», «По названию», «По постам», фильтр категорий | Пустая категория | `unit: catalog_reports_whether_more_pages_follow`, `unit: last_post_times_reads_the_newest_post_per_channel`, `unit: categories_keep_source_slugs_...` |
-| K2 | Подписаться и отписаться карточкой | Т/Д | Кнопка меняет состояние, канал появляется или уходит из ленты | Двойное нажатие; канал уже в ленте | `нет` (сервер: `unit: state_operations_merge_and_sync`) |
-| K3 | Добавить по ссылке или имени | Т/Д | Принимаются `t.me/имя`, `@имя` и голое имя, канал появляется в подписках | Неверное имя; ссылка на приватный канал | `unit: channel_name_is_checked_before_it_reaches_the_address`, `браузер`: `ui_paths_check.py` |
-| K4 | Канал не существует или закрыт | Т/Д | Понятное сообщение, подписки не меняются | Канал ответил капчей | `нет` |
-| K5 | Превью канала | Т/Д | Последние посты канала без подписки | Канал без постов; Telegram не ответил за восемь секунд: сообщение «отвечает долго», а не «Канал не найден» | `unit: preview_of_a_channel_telegram_has_not_answered_yet_is_not_called_missing`, `unit: channel_preview_pages_through_every_cached_post`, `unit: channel_without_posts_gets_zero` |
-| K6 | «Показать ещё каналы» | Т/Д | Следующая страница каталога дописывается под список | Последняя страница | `unit: catalog_reports_whether_more_pages_follow`, `unit: next_catalog_page_asks_telegram_for_the_offset` |
-| K7 | Буквенные аватары и фото каналов | Т/Д | Фото канала, если есть, иначе буква | Канал без фото; чужой хост | `unit: takes_the_channel_photo_from_og_image`, `unit: ignores_other_hosts_quotes_and_a_missing_photo` |
-| K8 | Гость открывает каталог | Т/Д | Ответ 401 и экран входа | Прямая ссылка на каталог | `unit: catalog_is_for_signed_in_profiles_only` |
-| K9 | Лимит 200 подписок | Т/Д | Сообщение «не больше 200», подписка не добавляется | Ровно 200; слияние списком сверх лимита | `unit: collection_and_subscription_limits_hold`, сообщение в UI `нет` |
-| K10 | Категории каталога: «Все» первая, остальные по русским названиям, без повторов; ошибка не прячет ряд и повторяется | Т/Д | Все категории, которые отдаёт TGMania, по алфавиту | Категория под разными служебными slug; TGMania не отвечает | `браузер`: `ui_paths_check.py`, `unit: build_walks_every_page_of_the_catalog`, `unit: one_category_with_several_slugs_is_listed_once_with_the_common_slug` |
-| K11 | Телефон: «Все категории» разворачивает ряд и показывает все чипы | Т | Все чипы видны, ряд не выходит за экран | Категорий мало и они помещаются: кнопка не нужна | `браузер`: `ui_paths_check.py` |
+| K1 | Open the catalog, sorting and categories | M/D | Channel list, the sorts "By subscribers", "By name", "By posts", a category filter | Empty category | `unit: catalog_reports_whether_more_pages_follow`, `unit: last_post_times_reads_the_newest_post_per_channel`, `unit: categories_keep_source_slugs_...` |
+| K2 | Subscribe and unsubscribe by card | M/D | The button changes state, the channel appears in or leaves the feed | Double press; channel already in the feed | `none` (server: `unit: state_operations_merge_and_sync`) |
+| K3 | Add by link or name | M/D | `t.me/name`, `@name` and a bare name are accepted, the channel joins the subscriptions | Invalid name; link to a private channel | `unit: channel_name_is_checked_before_it_reaches_the_address`, `browser`: `ui_paths_check.py` |
+| K4 | Channel does not exist or is closed | M/D | A clear message, subscriptions unchanged | The channel answered with a captcha | `none` |
+| K5 | Channel preview | M/D | Latest posts of the channel without subscribing | Channel without posts; Telegram did not answer in eight seconds: the message is "answering slowly", not "Channel not found" | `unit: preview_of_a_channel_telegram_has_not_answered_yet_is_not_called_missing`, `unit: channel_preview_pages_through_every_cached_post`, `unit: channel_without_posts_gets_zero` |
+| K6 | "Show more channels" | M/D | The next catalog page appends below the list | Last page | `unit: catalog_reports_whether_more_pages_follow`, `unit: next_catalog_page_asks_telegram_for_the_offset` |
+| K7 | Letter avatars and channel photos | M/D | The channel photo if there is one, otherwise a letter | Channel without a photo; a foreign host | `unit: takes_the_channel_photo_from_og_image`, `unit: ignores_other_hosts_quotes_and_a_missing_photo` |
+| K8 | Guest opens the catalog | M/D | A 401 answer and the sign-in screen | Direct link to the catalog | `unit: catalog_is_for_signed_in_profiles_only` |
+| K9 | The 200-subscription limit | M/D | The message "at most 200", the subscription is not added | Exactly 200; merging a list over the limit | `unit: collection_and_subscription_limits_hold`, the UI message `none` |
+| K10 | Catalog categories: "All" first, the rest by Russian names, no duplicates; an error does not hide the row and can be retried | M/D | All categories TGMania returns, alphabetically | A category under different service slugs; TGMania does not answer | `browser`: `ui_paths_check.py`, `unit: build_walks_every_page_of_the_catalog`, `unit: one_category_with_several_slugs_is_listed_once_with_the_common_slug` |
+| K11 | Phone: "All categories" expands the row and shows every chip | M | All chips visible, the row does not leave the screen | Few categories that fit: no button needed | `browser`: `ui_paths_check.py` |
 
-## 5. Страница канала
+## 5. Channel page
 
-| ID | Путь | Пл. | Ожидание | Краевые случаи | Покрытие |
+| ID | Path | Pl. | Expectation | Edge cases | Coverage |
 | --- | --- | --- | --- | --- | --- |
-| P1 | Открыть канал из каталога или ленты | Т/Д | Заголовок, мета, посты | Канал без аватара | `браузер`: `ui_paths_check.py` |
-| P2 | Подписаться и отписаться кнопкой | Т/Д | Состояние кнопки меняется, лента обновляется | Текст кнопки появляется чуть позже экрана канала; отписка из-под коллекции | `браузер`: `ui_paths_check.py` |
-| P3 | «Открыть в Telegram» | Т/Д | Ссылка на канал в Telegram в новой вкладке | Приватный канал: ссылка на `t.me/c/...` | `браузер`: `ui_paths_check.py` |
-| P4 | Старые публикации: «Загрузить ещё», конец истории | Т/Д | Страницы дописываются, в конце «Более старые посты есть в Telegram» | История уже загружена | `unit: backfill_pages_older_posts_without_touching_the_cache`, `unit: backfill_marks_the_channel_done_on_an_empty_older_page` |
-| P5 | «Назад в каталог» | Т/Д | Возврат к каталогу, позиция прокрутки разумная | Прямой переход по ссылке | `нет` |
+| P1 | Open a channel from the catalog or the feed | M/D | Heading, meta, posts | Channel without an avatar | `browser`: `ui_paths_check.py` |
+| P2 | Subscribe and unsubscribe by button | M/D | Button state changes, the feed updates | Button text appears slightly after the channel screen; unsubscribe from under a collection | `browser`: `ui_paths_check.py` |
+| P3 | "Open in Telegram" | M/D | Link to the channel in Telegram in a new tab | Private channel: a `t.me/c/...` link | `browser`: `ui_paths_check.py` |
+| P4 | Older posts: "Load more", end of history | M/D | Pages append, at the end "Older posts are in Telegram" | History already loaded | `unit: backfill_pages_older_posts_without_touching_the_cache`, `unit: backfill_marks_the_channel_done_on_an_empty_older_page` |
+| P5 | "Back to catalog" | M/D | Return to the catalog, a sane scroll position | Direct link transition | `none` |
 
-## 6. Профиль
+## 6. Profile
 
-### 6.1. Вкладка «Аккаунт»
+### 6.1. "Account" tab
 
-| ID | Путь | Пл. | Ожидание | Краевые случаи | Покрытие |
+| ID | Path | Pl. | Expectation | Edge cases | Coverage |
 | --- | --- | --- | --- | --- | --- |
-| PR1 | Указать почту для восстановления | Т/Д | Письмо со ссылкой, сообщение понятное | Почта занята; пустое поле | `нет` (см. A8) |
+| PR1 | Give an email for recovery | M/D | A letter with a link, a clear message | Email taken; empty field | `none` (see A8) |
 
-### 6.2. Вкладка «Данные»
+### 6.2. "Data" tab
 
-| ID | Путь | Пл. | Ожидание | Краевые случаи | Покрытие |
+| ID | Path | Pl. | Expectation | Edge cases | Coverage |
 | --- | --- | --- | --- | --- | --- |
-| D1 | Резервная копия: скачать файл и загрузить на другом устройстве | Т/Д | Подписки, коллекции и отметки переносятся; файл вносят в пустой профиль, отметки сливаются в любой | Файл повреждён; файл другого профиля | `unit: export_gives_the_whole_feed_as_lines_one_record_each`, `unit: export_and_merge_carry_collections`, `node: backup.test.js`, `браузер`: `ui_paths_check.py` |
-| D2 | Список каналов: скачать и загрузить (ссылки по строкам) | Т/Д | Каналы добавляются к подпискам, пустые строки и дубли пропускаются | Неверная строка; ссылка на приватный канал; сверх 200 | `unit: state_operations_merge_and_sync`, `node: backup.test.js`, `браузер`: `ui_paths_check.py` |
-| D3 | История каналов: состояние догрузки по каждому каналу | Т/Д | Ожидает, догружается, пауза после ошибки, готово | Ошибка t.me; канал без истории | `unit: history_status_names_the_state_of_every_channel`, `unit: channel_line_says_loading_only_once` |
-| D4 | Подключить Telegram: QR или ссылка, «Я подтвердил вход» | Т/Д | Аккаунт подключён, каналы Telegram видны в списке | Ссылка протухла; вход отменён; Telegram не установлен | `unit: start_answers_with_a_qr_of_the_link`, `unit: poll_refreshes_the_qr_while_waiting`, `unit: watch_recreates_expired_link_and_keeps_the_account`, `браузер`: `ui_paths_check.py` (QR виден, бумага белая, код чёрный) |
-| D5 | Обновить список каналов Telegram и посты | Т/Д | Список и посты свежие | Лимит Telegram; нет подключения | `нет` (сервер: `unit: channels_list_only_for_own_profile`) |
-| D6 | Отключить Telegram | Т/Д | Приватные посты уходят из ленты, данные удалены | Отключение с другого устройства | `unit: unlink_wipes_profile_private_data` |
+| D1 | Backup: download the file and upload it on another device | M/D | Subscriptions, collections and read marks carry over; the file goes into an empty profile, marks merge into any | Damaged file; file of another profile | `unit: export_gives_the_whole_feed_as_lines_one_record_each`, `unit: export_and_merge_carry_collections`, `node: backup.test.js`, `browser`: `ui_paths_check.py` |
+| D2 | Channel list: download and upload (links per line) | M/D | Channels are added to the subscriptions, blank lines and duplicates are skipped | Invalid line; link to a private channel; over 200 | `unit: state_operations_merge_and_sync`, `node: backup.test.js`, `browser`: `ui_paths_check.py` |
+| D3 | Channel history: the loading state per channel | M/D | Waiting, loading, paused after an error, done | t.me error; channel without history | `unit: history_status_names_the_state_of_every_channel`, `unit: channel_line_says_loading_only_once` |
+| D4 | Connect Telegram: QR or link, "I confirmed the sign-in" | M/D | The account is connected, Telegram channels are visible in the list | Link expired; sign-in cancelled; Telegram not installed | `unit: start_answers_with_a_qr_of_the_link`, `unit: poll_refreshes_the_qr_while_waiting`, `unit: watch_recreates_expired_link_and_keeps_the_account`, `browser`: `ui_paths_check.py` (QR visible, white paper, black code) |
+| D5 | Refresh the Telegram channel list and posts | M/D | List and posts are fresh | Telegram rate limit; no connection | `none` (server: `unit: channels_list_only_for_own_profile`) |
+| D6 | Disconnect Telegram | M/D | Private posts leave the feed, data deleted | Disconnect from another device | `unit: unlink_wipes_profile_private_data` |
 
-### 6.3. Вкладка «Вид»
+### 6.3. "Appearance" tab
 
-| ID | Путь | Пл. | Ожидание | Краевые случаи | Покрытие |
+| ID | Path | Pl. | Expectation | Edge cases | Coverage |
 | --- | --- | --- | --- | --- | --- |
-| V1 | Тема: тёмная, светлая, как в системе | Т/Д | Тема меняется сразу, сохраняется в профиле и переезжает на другое устройство | Системная тема меняется во время работы | `unit: settings_survive_reload_and_reject_values_from_browser`, `unit: text_pairs_reach_4_5_in_both_themes`, `браузер`: `ui_paths_check.py` |
-| V2 | Шрифт: системный, классический, моноширинный | Т/Д | Шрифт меняется сразу, сохраняется | Шрифт не загрузился: запасной шрифт | `unit: font_comes_from_our_own_address_as_woff2`, `unit: only_listed_font_names_are_served`, `браузер`: `ui_paths_check.py` |
+| V1 | Theme: dark, light, as in the system | M/D | The theme changes at once, is saved in the profile and moves to another device | The system theme changes during work | `unit: settings_survive_reload_and_reject_values_from_browser`, `unit: text_pairs_reach_4_5_in_both_themes`, `browser`: `ui_paths_check.py` |
+| V2 | Font: system, classic, monospace | M/D | The font changes at once, is saved | Font did not load: fallback font | `unit: font_comes_from_our_own_address_as_woff2`, `unit: only_listed_font_names_are_served`, `browser`: `ui_paths_check.py` |
 
-### 6.4. Вкладка «Справка»
+### 6.4. "Help" tab
 
-| ID | Путь | Пл. | Ожидание | Краевые случаи | Покрытие |
+| ID | Path | Pl. | Expectation | Edge cases | Coverage |
 | --- | --- | --- | --- | --- | --- |
-| H1 | Список клавиш | Д | Клавиши описаны, работают вне полей ввода | Курсор в поле поиска | `браузер`: `ui_paths_check.py` |
+| H1 | List of keys | D | Keys described, they work outside input fields | Cursor in the search field | `browser`: `ui_paths_check.py` |
 
-## 7. Приватные каналы в ленте
+## 7. Private channels in the feed
 
-| ID | Путь | Пл. | Ожидание | Краевые случаи | Покрытие |
+| ID | Path | Pl. | Expectation | Edge cases | Coverage |
 | --- | --- | --- | --- | --- | --- |
-| PT1 | Выбрать приватные каналы для ленты | Т/Д | Их посты в общей ленте в общем порядке | Канал, которого больше нет у аккаунта | `unit: public_and_private_posts_share_one_order`, `unit: private_post_visible_only_to_the_profile_that_brought_it` |
-| PT2 | Чужой профиль не видит приватные посты | Т/Д | Пусто, без ошибки | Тот же канал у двух профилей | `unit: profile_with_only_private_channels_does_not_see_public_cache` |
-| PT3 | Фоновое обновление приватных каналов | Т/Д | Посты приходят без действий человека | Ошибка Telegram не повторяется чаще, чем раз в 10 минут | `unit: private_channels_in_the_feed_refresh_in_the_background`, `unit: private_channel_backs_off_after_a_telegram_error` |
+| PT1 | Pick private channels for the feed | M/D | Their posts in the common feed in common order | A channel the account no longer has | `unit: public_and_private_posts_share_one_order`, `unit: private_post_visible_only_to_the_profile_that_brought_it` |
+| PT2 | A foreign profile does not see private posts | M/D | Empty, no error | The same channel at two profiles | `unit: profile_with_only_private_channels_does_not_see_public_cache` |
+| PT3 | Background refresh of private channels | M/D | Posts arrive with no human action | A Telegram error is not retried more often than every 10 minutes | `unit: private_channels_in_the_feed_refresh_in_the_background`, `unit: private_channel_backs_off_after_a_telegram_error` |
 
-## 8. Сохранённое
+## 8. Saved
 
-| ID | Путь | Пл. | Ожидание | Краевые случаи | Покрытие |
+| ID | Path | Pl. | Expectation | Edge cases | Coverage |
 | --- | --- | --- | --- | --- | --- |
-| S1 | Вкладка «Сохранённое»: открыть, искать, пролистать, убрать | Т/Д | Все сохранённые посты, поиск по тексту без пропусков | Пост удалён у канала | `unit: saved_list_searches_text_and_pages_without_gaps`, `unit: saved_posts_need_a_profile` |
+| S1 | The "Saved" tab: open, search, page through, remove | M/D | All saved posts, search by text with no gaps | Post deleted at the channel | `unit: saved_list_searches_text_and_pages_without_gaps`, `unit: saved_posts_need_a_profile` |
 
-## 9. Ошибки и устойчивость
+## 9. Errors and resilience
 
-| ID | Путь | Пл. | Ожидание | Краевые случаи | Покрытие |
+| ID | Path | Pl. | Expectation | Edge cases | Coverage |
 | --- | --- | --- | --- | --- | --- |
-| E1 | Нет сети | Т/Д | Понятный статус, повтор без перезагрузки | Сеть вернулась во время запроса | `нет` |
-| E2 | t.me просит подождать | Т/Д | Сообщение, повтор позже, без шквала запросов | Капча на один канал | `unit: failing_channel_is_not_retried_on_every_request`, `unit: fresh_links_report_telegram_errors_as_bad_gateway` |
-| E3 | Перезагрузка страницы | Т/Д | Подписки, коллекции, отметки на месте; фильтр ленты сбрасывается на «Все каналы»; «Скрыть прочитанные» помнится | Коллекция была открыта до перезагрузки | `браузер`: `ui_paths_check.py` |
-| E4 | Два устройства меняют одно и то же | Т/Д | Побеждает последнее сохранение | Одна коллекция переименована на двух устройствах | `нет` |
+| E1 | No network | M/D | A clear status, retry without a reload | Network returned during a request | `none` |
+| E2 | t.me asks to wait | M/D | A message, retry later, no request storm | Captcha on one channel | `unit: failing_channel_is_not_retried_on_every_request`, `unit: fresh_links_report_telegram_errors_as_bad_gateway` |
+| E3 | Page reload | M/D | Subscriptions, collections, read marks in place; the feed filter resets to "All channels"; "Hide read" is remembered | A collection was open before the reload | `browser`: `ui_paths_check.py` |
+| E4 | Two devices change the same thing | M/D | The last save wins | One collection renamed on two devices | `none` |
 
-## 10. Доступность
+## 10. Accessibility
 
-| ID | Путь | Пл. | Ожидание | Краевые случаи | Покрытие |
+| ID | Path | Pl. | Expectation | Edge cases | Coverage |
 | --- | --- | --- | --- | --- | --- |
-| X1 | Экранный диктор в оверлеях | Т/Д | Кнопки с именами, фокус возвращается туда, откуда открыли | Редактор открыт из ленты | `браузер` (focus check), полный обход `нет` |
-| X2 | Контраст текста 4.5:1 в обеих темах | Т/Д | Все пары проходят | Новая палитра | `unit: text_pairs_reach_4_5_in_both_themes` |
-| X3 | Нажимаемые зоны не ниже 44 px на телефоне | Т | Строки и кнопки не меньше 44 px | Кнопка с иконкой в каталоге | `браузер`: `ui_paths_check.py` |
-| X5 | Узкий телефон: экраны без перелива, подписи целы | Т | От 320 px ни один экран не уходит вбок, вкладки профиля не режутся многоточием | Альбомная ориентация; самый маленький экран | `браузер`: `ui_paths_check.py` |
+| X1 | Screen reader in overlays | M/D | Buttons with names, focus returns to where it was opened from | Editor opened from the feed | `browser` (focus check), full walk `none` |
+| X2 | Text contrast 4.5:1 in both themes | M/D | Every pair passes | A new palette | `unit: text_pairs_reach_4_5_in_both_themes` |
+| X3 | Tap targets at least 44 px on a phone | M | Rows and buttons at least 44 px | Icon button in the catalog | `browser`: `ui_paths_check.py` |
+| X5 | Narrow phone: screens without overflow, labels intact | M | From 320 px no screen spills sideways, profile tabs are not cut by an ellipsis | Landscape orientation; the smallest screen | `browser`: `ui_paths_check.py` |
 
-## 11. Навигация
+## 11. Navigation
 
-| ID | Путь | Пл. | Ожидание | Краевые случаи | Покрытие |
+| ID | Path | Pl. | Expectation | Edge cases | Coverage |
 | --- | --- | --- | --- | --- | --- |
-| N1 | Переход между разделами: лента, каталог, сохранённое | Т/Д | На ПК разделы в боковой панели слева, на телефоне в нижней панели; знаки у разделов свои и в обоих местах одни и те же; текущий раздел назван | Раздел выбран повторно — экран возвращается наверх | `браузер`: обход вручную на 420×900 и 1280×860 |
-| N2 | Страница канала и профиль открываются поверх раздела | Т/Д | Стрелка «Назад» в шапке, нижней панели на телефоне нет, поиска нет; на ПК панель разделов остаётся | Стрелка ведёт туда, откуда пришли, а не в каталог всегда | `браузер`: обход вручную на 420×900 и 1280×860 |
-| N3 | Кнопка «назад» браузера и адрес | Т/Д | Адрес меняется (`#/feed`, `#/saved`, `#/cat`, `#/channel/<name>`, `#/me`), кнопка браузера возвращает предыдущий экран | Адрес открыт по ссылке — стрелка ведёт в ленту, а не с сайта | `браузер`: обход вручную на 420×900 и 1280×860 |
-| N4 | Место прокрутки каждого экрана | Т/Д | Возврат из каталога — та же строка ленты, на которой остановились | Картинки постов догружаются позже и сдвигают текст | `браузер`: обход вручную на 420×900 и 1280×860 |
-| N5 | Поиск принадлежит разделу | Т/Д | В ленте и в сохранённом ищутся посты, в каталоге — каналы; у каждого раздела своя строка; на странице канала и в профиле поиска нет | Раздел переключили и вернулись — строка на месте | `браузер`: обход вручную на 420×900 и 1280×860 |
-| N6 | Лента не спрашивает посты дважды и не показывает чужие каналы | Т/Д | Один запрос на экран, в запросе есть подписки | Подписки пришли позже ленты | `браузер`: журнал запросов |
+| N1 | Moving between sections: feed, catalog, saved | M/D | On a desktop the sections are in the sidebar on the left, on a phone in the bottom bar; the section signs are their own and the same in both places; the current section is named | Section chosen again: the screen returns to the top | `browser`: manual walk on 420×900 and 1280×860 |
+| N2 | The channel page and the profile open over a section | M/D | A "Back" arrow in the header, no bottom bar on a phone, no search; on a desktop the section panel stays | The arrow leads to where you came from, not always to the catalog | `browser`: manual walk on 420×900 and 1280×860 |
+| N3 | The browser back button and the address | M/D | The address changes (`#/feed`, `#/saved`, `#/cat`, `#/channel/<name>`, `#/me`), the browser button returns the previous screen | Address opened by link: the arrow leads to the feed, not off the site | `browser`: manual walk on 420×900 and 1280×860 |
+| N4 | The scroll place of every screen | M/D | Returning from the catalog lands on the feed line where you stopped | Post images load later and shift the text | `browser`: manual walk on 420×900 and 1280×860 |
+| N5 | Search belongs to the section | M/D | In the feed and in Saved posts are searched, in the catalog channels; each section keeps its own query; no search on a channel page or in the profile | Section switched and back: the query is in place | `browser`: manual walk on 420×900 and 1280×860 |
+| N6 | The feed does not ask for posts twice and does not show foreign channels | M/D | One request per screen, the request carries the subscriptions | Subscriptions arrived after the feed | `browser`: request log |
 
-## Открытые вопросы
+## Open questions
 
-1. ~~Счётчик и фильтр «Непрочитанные» считали только 14 дней (F4, F5).~~ Решено: фильтр, счётчик
-   и подсчёт за 14 дней убраны и из интерфейса, и из `/api/feed`. Остался один переключатель
-   «Скрыть прочитанные».
-2. ~~Быстрое «В коллекцию» из строки канала (C18).~~ Сделано: кнопка на странице канала и в списке ленты, признак «В коллекциях».
-3. ~~Экспорт и импорт не включают коллекции (D1).~~ Решено: выгрузка пишет коллекции записями
-   `collection`, слияние вносит их в пустой профиль вместе с каналами, по тем же лимитам, что
-   и редактор коллекции.
-4. ~~Импорт списка каналов: разбор файла в браузере не покрыт (D2).~~ Решено: разбор вернулся
-   в интерфейс (`ui/src/lib/backup.js`), покрыт node-тестами и браузерной проверкой D2.
-5. ~~Почта при включённой отправке обязательна (A2).~~ Решено: почта обязательна всегда, без неё регистрация не проходит.
+1. ~~The "Unread" counter and filter counted only 14 days (F4, F5).~~ Resolved: the
+   filter, the counter and the 14-day counting are removed from the interface and
+   from `/api/feed`. One toggle remains: "Hide read".
+2. ~~Quick "To a collection" from a channel row (C18).~~ Done: a button on the channel
+   page and in the feed list, the "In collections" mark.
+3. ~~Export and import do not include collections (D1).~~ Resolved: the export writes
+   collections as `collection` records, the merge brings them into an empty profile
+   together with the channels, under the same limits as the collection editor.
+4. ~~Channel-list import: parsing the file in the browser is not covered (D2).~~ Resolved:
+   parsing is back in the interface (`ui/src/lib/backup.js`), covered by node tests and
+   the D2 browser check.
+5. ~~Email is required when sending is enabled (A2).~~ Resolved: email is always
+   required, registration does not pass without it.
 
-## Валидация
+## Validation
 
-Проверки по ID лежат в `ui_paths_check.py`, описание в README. Каждая проверка создаёт свой
-профиль через API, так что порядок не важен. Результат: PASS, FAIL или SKIP с причиной.
-SKIP означает, что путь на этом стенде нечем проверить (нет постов, нет альбома, другое
-устройство), а не что он прошёл.
+Checks by ID live in `ui_paths_check.py`, described in the README. Each check creates
+its own profile through the API, so order does not matter. Result: PASS, FAIL or SKIP
+with a reason. SKIP means the path cannot be checked on this stand (no posts, no album,
+another device), not that it passed.
 
-Последний полный прогон на пустом стенде без почты (28 октября): ПК 43 PASS, телефон 14 PASS,
-0 FAIL. SKIP остаются у проверок чужого устройства и у трёх путей, которым нечем питаться на
-стенде: F8 (нет второй страницы постов), F16 (нет альбома от трёх кадров), F17 (нет протухших
-кадров). Они пройдены не были. Раннер перед проверками греет стенд (`warm_up`): без этого первая
-проверка на пустой базе красная из-за каналов, которые ещё читаются с t.me. F22 не ходит за
-свежей страницей Telegram, а проверяет место поста после отмены: запрос уходит без `refresh=1`.
+Last full run on an empty stand without mail (October 28): desktop 43 PASS, phone
+14 PASS, 0 FAIL. SKIPs remain at checks of a foreign device and at three paths that
+have nothing to feed on the stand: F8 (no second page of posts), F16 (no album of
+three or more frames), F17 (no dead frames). They were not passed. The runner warms
+the stand before the checks (`warm_up`): without it the first check on an empty
+database is red because of channels still being read from t.me. F22 does not fetch a
+fresh Telegram page, it checks the post's place after an undo: the request goes
+without `refresh=1`.
 
-19 ноября D1 и D2 прогнаны на чистом стенде (Windows, Chrome): 2 PASS. Перед этим оба парсера
-файла нарочно сломаны — проверки покраснели («подписки не переехали»), после восстановления
-снова зелёные.
+On November 19, D1 and D2 were run on a clean stand (Windows, Chrome): 2 PASS. Before
+that, both file parsers were deliberately broken: the checks went red ("subscriptions
+did not carry over"), after restoring they are green again.
 
-Телефоны 19 ноября прошиты пробником на пяти экранах каждый: 320×568, 360×800, 390×844,
-420×900 и альбомная 740×360. До правок экран входа переливался при 320 (44 px) и 360 (4 px),
-вкладки профиля резались многоточием («Telegram» терял хвост при 320 и 360). После правок
-переливов и обрезанных подписей нет ни на одном экране. Новая проверка X5 держит это: при
-нарочно возвращённом размере вкладок она красная («подписи вкладок обрезаны: Telegram»),
-после восстановления зелёная.
+On November 19 phones were probed on five screens each: 320×568, 360×800, 390×844,
+420×900 and landscape 740×360. Before the fixes the sign-in screen overflowed at 320
+(44 px) and 360 (4 px), and the profile tabs were cut by an ellipsis ("Telegram" lost
+its tail at 320 and 360). After the fixes there is no overflow or cut label on any
+screen. The new X5 check holds this: with deliberately restored tab sizes it is red
+("tab labels cut: Telegram"), after restoring it is green.
 
-Что ещё не проверено в браузере (и почему):
-- A5 to A8 почта: нужен SMTP или перехват писем;
-- A9, A10: истечение сессии и два устройства;
-- F1, F5, F6, F7 (поле поиска), F9, F10, F11, F13, F14, F18, F19: нужны отдельные сценарии;
-- C13 лимиты в браузере (проверены сервером);
-- C14, C15, C16: частично внутри C19; другой профиль через браузер;
-- K1, K2, K4 to K9 каталог: сортировки, карточки, лимит;
-- P4, P5: история канала и возврат из канала;
-- D3, D4, D5, D6: история каналов, Telegram через QR;
-- E1, E2, E4, X1: сеть, капча t.me, конфликт двух устройств, экранный диктор;
-- N1 to N6 навигация: пройдены вручную в браузере на 420×900 и 1280×860, в
-  `ui_paths_check.py` ещё не перенесены.
+Not yet checked in a browser (and why):
 
-Перед тем как доверять зелёному результату, проверку ломают намеренно. Unit: повторный токен
-сброса пароля падает без удаления токена. Браузер: копия, где лента игнорирует коллекции,
-падает в C2 и C5; копия со старой отметкой, которая
-отмечала посты, вставленные обновлением, падает в F4 (три непросмотренных поста отмечены), новая проходит; копия, где парсер
-файла теряет каналы, падает в D1 и D2.
+- A5 to A8 mail: needs SMTP or letter interception;
+- A9, A10: session expiry and two devices;
+- F1, F5, F6, F7 (search field), F9, F10, F11, F13, F14, F18, F19: need separate scenarios;
+- C13 limits in the browser (checked by the server);
+- C14, C15, C16: partially inside C19; another profile through the browser;
+- K1, K2, K4 to K9 catalog: sorts, cards, the limit;
+- P4, P5: channel history and the return from a channel;
+- D3, D4, D5, D6: channel history, Telegram by QR;
+- E1, E2, E4, X1: network, t.me captcha, a two-device conflict, a screen reader;
+- N1 to N6 navigation: walked manually in a browser on 420×900 and 1280×860, not yet
+  ported to `ui_paths_check.py`.
+
+Before trusting a green result, a check is broken on purpose. Unit: a reused password
+reset token falls without removing the token. Browser: a copy where the feed ignores
+collections falls at C2 and C5; a copy with the old mark that marked posts inserted by
+an update falls at F4 (three unseen posts marked), the new one passes; a copy where
+the file parser loses channels falls at D1 and D2.
