@@ -482,19 +482,37 @@
     min-height: 44px;
     padding: 0 var(--ui-space-base);
     border: 1px solid var(--ui-line);
-    border-radius: var(--ui-radius);
-    background: none;
+    border-radius: 999px;
+    background: var(--ui-surface);
     color: var(--ui-ink-soft);
     font: inherit;
     font-size: 12.5px;
+    font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
+    transition:
+      background-color var(--ui-duration-fast),
+      border-color var(--ui-duration-fast),
+      color var(--ui-duration-fast);
   }
 
   .chip[aria-pressed='true'] {
-    background: var(--ui-surface);
-    color: var(--ui-ink);
-    border-color: var(--ui-ink-soft);
+    background: var(--ui-ink);
+    border-color: var(--ui-ink);
+    color: var(--ui-bg);
+  }
+
+  @media (hover: hover) {
+    .chip:not([aria-pressed='true']):hover {
+      background: var(--ui-surface-2);
+      border-color: var(--ui-ink-faint);
+      color: var(--ui-ink);
+    }
+  }
+
+  .chip:focus-visible {
+    outline: 2px solid var(--ui-focus);
+    outline-offset: 2px;
   }
 
   /* Палец: чип не ниже 48 px. На мыши остаётся компактным. */
