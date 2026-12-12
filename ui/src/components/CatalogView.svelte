@@ -3,10 +3,10 @@
    * The catalog of the public channels: the search, the categories, the sort
    * and the list itself. The list comes from the open catalog of TGMania.
    */
-  import { onMount, tick } from 'svelte';
+  import { onMount } from 'svelte';
   import { createEventDispatcher } from 'svelte';
   import { get } from 'svelte/store';
-  import { Button, EmptyState, Notice, SegmentedControl, Skeleton, TextField } from '@monos/ui';
+  import { Button, EmptyState, Notice, SegmentedControl, Select, Skeleton, TextField } from '@monos/ui';
 
   import Icon from './Icon.svelte';
   import { api } from '../lib/api.js';
@@ -44,7 +44,6 @@
   let link = '';
   let linkState = '';
   let linkError = '';
-  let allCategories = false;
   // Фото канала лежит в кэше сервера неделю, а адрес на CDN Telegram к тому
   // времени умирает. На месте мёртвой картинки встаёт буква названия.
   let brokenAvatars = new Set();
@@ -53,6 +52,10 @@
   // Категории по алфавиту: список читают глазами, а не ищут.
   $: sortedCategories = [...categories].sort((a, b) =>
     catRu(a.name, $lang).localeCompare(catRu(b.name, $lang), $lang === 'en' ? 'en' : 'ru'));
+  $: categoryOptions = [
+    { value: 'all', label: t('catalog.all') },
+    ...sortedCategories.map((c) => ({ value: c.slug, label: catRu(c.name, $lang) })),
+  ];
 
   const compare = {
     subs: (a, b) => (b.subs - a.subs) || a.username.localeCompare(b.username),
@@ -137,20 +140,6 @@
     load(false);
   }
 
-  // Ряд категорий прокручивается вбок: край, за которым ещё чипы, помечаем
-  // затуханием, иначе обрезанные чипы выглядят как конец списка.
-  let filtersEl;
-  let canMore = false;
-  function checkMore() {
-    if (!filtersEl) return;
-    canMore = filtersEl.scrollLeft + filtersEl.clientWidth < filtersEl.scrollWidth - 2;
-  }
-  $: {
-    sortedCategories;
-    allCategories;
-    tick().then(checkMore);
-  }
-
   $: if (queryKey !== undefined) {
     // A new query or a new category: the list is built from scratch.
   }
@@ -226,8 +215,6 @@
   });
 </script>
 
-<svelte:window on:resize={checkMore} />
-
 <div class="column catalog">
   <h1 class="phone-hidden-title">{t('catalog.title')}</h1>
   <p class="catalog-lead">{t('catalog.lead')}</p>
@@ -264,41 +251,14 @@
     </div>
   {/if}
 
-  {#if categories.length || categoriesFailed}
+  {#if categories.length}
     <div class="cats-row">
-      <div
-        class="filters"
-        class:wrap={allCategories}
-        class:more={canMore}
-        id="cats"
-        role="group"
-        aria-label={t('catalog.catsLabel')}
-        bind:this={filtersEl}
-        on:scroll={checkMore}
-      >
-        <button
-          type="button"
-          class="chip"
-          aria-pressed={category === 'all'}
-          on:click={() => pickCategory('all')}>{t('catalog.all')}</button>
-        {#each sortedCategories as item (item.slug)}
-          <button
-            type="button"
-            class="chip"
-            aria-pressed={category === item.slug}
-            on:click={() => pickCategory(item.slug)}
-          >
-            {catRu(item.name, $lang)}
-          </button>
-        {/each}
-      </div>
-      {#if categories.length > 12}
-        <div class="cats-more">
-          <button type="button" class="chip" aria-pressed={allCategories} on:click={() => (allCategories = !allCategories)}>
-            {allCategories ? t('catalog.collapseCats') : t('catalog.moreCats')}
-          </button>
-        </div>
-      {/if}
+      <Select
+        options={categoryOptions}
+        value={category}
+        label={t('catalog.catsLabel')}
+        on:change={(event) => pickCategory(event.detail.value)}
+      />
     </div>
   {/if}
 
@@ -431,96 +391,12 @@
     min-width: 0;
   }
 
-  /* Категории и «Все категории» стоят в одной строке. На ПК ряд переносится
-     в несколько строк — места хватает, прокрутка вбок не нужна. На телефоне
-     ряд прокручивается вбок, а кнопка раскрывает его под рядом. */
+  /* Выпадашка категорий: компактна на широком экране (max-width),
+     на телефоне во всю колонку. Ряды чипов убраны: список из двадцати
+     категорий в выпадашке занимает одну строку вместо четырёх. */
   .cats-row {
-    display: block;
-  }
-
-  .filters {
-    display: flex;
-    gap: var(--ui-space-snug);
-    overflow-x: auto;
-    padding-bottom: var(--ui-space-snug);
+    max-width: 340px;
     margin-bottom: var(--ui-space-base);
-    scrollbar-width: thin;
-  }
-
-  /* Край ряда, за которым есть чипы, затухает: признак прокрутки. */
-  .filters.more {
-    -webkit-mask-image: linear-gradient(to right, black calc(100% - 40px), transparent);
-    mask-image: linear-gradient(to right, black calc(100% - 40px), transparent);
-  }
-
-  @media (min-width: 901px) and (pointer: fine) {
-    .cats-row .filters {
-      flex-wrap: wrap;
-      overflow-x: visible;
-      margin-bottom: var(--ui-space-base);
-    }
-
-    /* Затухание края — признак прокрутки, а её здесь нет. */
-    .cats-row .filters.more {
-      -webkit-mask-image: none;
-      mask-image: none;
-    }
-
-    .cats-row .cats-more {
-      display: none;
-    }
-  }
-
-  /* «Все категории» разворачивает ряд: чипы переносятся, и все видны без
-     прокрутки вбок. Без этого кнопка меняла только надпись. */
-  .filters.wrap {
-    flex-wrap: wrap;
-    overflow-x: visible;
-  }
-
-  .chip {
-    flex: 0 0 auto;
-    min-height: 44px;
-    padding: 0 var(--ui-space-base);
-    border: 1px solid var(--ui-line);
-    border-radius: 999px;
-    background: var(--ui-surface);
-    color: var(--ui-ink-soft);
-    font: inherit;
-    font-size: 12.5px;
-    font-weight: 600;
-    cursor: pointer;
-    white-space: nowrap;
-    transition:
-      background-color var(--ui-duration-fast),
-      border-color var(--ui-duration-fast),
-      color var(--ui-duration-fast);
-  }
-
-  .chip[aria-pressed='true'] {
-    background: var(--ui-ink);
-    border-color: var(--ui-ink);
-    color: var(--ui-bg);
-  }
-
-  @media (hover: hover) {
-    .chip:not([aria-pressed='true']):hover {
-      background: var(--ui-surface-2);
-      border-color: var(--ui-ink-faint);
-      color: var(--ui-ink);
-    }
-  }
-
-  .chip:focus-visible {
-    outline: 2px solid var(--ui-focus);
-    outline-offset: 2px;
-  }
-
-  /* Палец: чип не ниже 48 px. На мыши остаётся компактным. */
-  @media (pointer: coarse) {
-    .chip {
-      min-height: 48px;
-    }
   }
 
   .sort-row {
